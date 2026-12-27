@@ -32,7 +32,7 @@ export type Usage = { inputTokens: number; outputTokens: number };
 export type StreamEvent =
   | { type: "text"; delta: string }
   | { type: "done"; usage: Usage }
-  | { type: "error"; error: LLMError };
+  | { type: "error"; error: LLMError; usage?: Usage };
 
 export interface LLMProvider {
   /** Never throws for provider failures: yields one `error` event and ends. */

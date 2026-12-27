@@ -12,6 +12,7 @@ import {
   lockDocument,
   requireDocEdit,
   requireNotApproved,
+  summaries,
   viewableDocument,
 } from "../services/documents";
 import { notify } from "../services/notifications";
@@ -170,20 +171,28 @@ export function reviewerRoutes({ db, logger }: RouteDeps) {
         )
         .orderBy(desc(documents.statusChangedAt), desc(documents.id))
         .limit(MY_REVIEWS);
-      const items: MyReview[] = rows
-        .filter((r) => resolveDocLevel(data, r.document) !== "none")
-        .map(({ review, document, collection }) => ({
-          id: document.id,
-          title: document.title,
-          docType: document.docType,
-          collectionName: !collection
-            ? ROOT_NAME
-            : collection.personalOwnerId === auth.user.id
-              ? "Personal"
-              : collection.name,
-          myVerdict: review.verdict,
-          requestedAt: document.statusChangedAt?.toISOString() ?? null,
-        }));
+      const visible = rows.filter((r) => resolveDocLevel(data, r.document) !== "none");
+      const summaryOf = new Map(
+        (
+          await summaries(
+            db,
+            visible.map((r) => r.document),
+          )
+        ).map((summary) => [summary.id, summary]),
+      );
+      const items: MyReview[] = visible.map(({ review, document, collection }) => ({
+        id: document.id,
+        title: document.title,
+        docType: document.docType,
+        completeness: summaryOf.get(document.id)?.completeness ?? [],
+        collectionName: !collection
+          ? ROOT_NAME
+          : collection.personalOwnerId === auth.user.id
+            ? "Personal"
+            : collection.name,
+        myVerdict: review.verdict,
+        requestedAt: document.statusChangedAt?.toISOString() ?? null,
+      }));
       return c.json({ items });
     });
 }

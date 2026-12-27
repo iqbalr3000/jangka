@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { diagramRenders, documentExports, requirements } from "@jangka/db";
 import { truncateAll } from "@jangka/db/testing";
-import { diagramHash } from "@jangka/export/render";
+import { diagramHash, toHtml } from "@jangka/export/render";
 import { sampleDocuments } from "@jangka/templates";
 import { eq } from "drizzle-orm";
 import JSZip from "jszip";
@@ -92,6 +92,45 @@ describe("export.run", () => {
     const pages = pdf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) ?? [];
     expect(pages.length).toBeGreaterThan(2);
     expect(await db.select().from(diagramRenders)).toHaveLength(3);
+  });
+
+  it("keeps a tall diagram whole, on the page of its heading", async () => {
+    const steps = Array.from(
+      { length: 14 },
+      (_, i) => `  S${i}[Step ${i}] --> S${i + 1}[Step ${i + 1}]`,
+    );
+    const source = `flowchart TD\n${steps.join("\n")}`;
+    const rendered = await renderer.renderDiagram(source, "tall");
+    const html = toHtml(
+      {
+        document: {
+          title: "Flow",
+          docType: "prd",
+          status: "draft",
+          author: null,
+          updatedAt: new Date("2026-12-27T00:00:00Z"),
+          orgName: "Acme",
+        },
+        includeCover: false,
+        sections: [
+          {
+            title: "User Flow",
+            empty: false,
+            content: { type: "doc", content: [{ type: "mermaidBlock", attrs: { source } }] },
+          },
+        ],
+        diagrams: new Map([[diagramHash(source), rendered]]),
+        appendix: null,
+      },
+      { fontCss: "" },
+    );
+
+    const pdf = await renderer.pdf(html, {
+      headerTemplate: "<span></span>",
+      footerTemplate: "<span></span>",
+    });
+
+    expect(pdf.toString("latin1").match(/\/Type\s*\/Page[^s]/g)).toHaveLength(1);
   });
 
   it("exports the baseline PRD to DOCX with 3 images and the full table", async () => {

@@ -86,15 +86,33 @@ function base(doc: DocumentContext): string {
     .join("\n\n");
 }
 
+const WRITING_LANGUAGE = [
+  "Write in the language the user writes in; without a conversation, use the language of the existing document or its source.",
+  "Keep requirement codes, priorities and table headers exactly as given, in English.",
+].join(" ");
+
+function interviewQuestions(template: TemplateDefinition): string {
+  const lines = template.sections
+    .filter((s) => s.interviewHints.length > 0)
+    .map((s) => `- ${s.title}: ${s.interviewHints.join(" ")}`);
+  if (lines.length === 0) return "";
+
+  return `Questions worth covering (adapt them to what the user already said):\n${lines.join("\n")}`;
+}
+
 export function interviewSystem(doc: DocumentContext): string {
   return [
     base(doc),
+    interviewQuestions(doc.template),
     [
       "You are interviewing the user to gather what the document needs. Do not draft the document.",
       "Ask at most 3 focused questions per reply, about the sections with the least information first.",
       "Acknowledge briefly what you learned. Keep replies short and plain; no headings.",
+      "Reply in the language the user writes in.",
     ].join(" "),
-  ].join("\n\n");
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 export function coverageSystem(doc: DocumentContext, suggest = false): string {
@@ -104,7 +122,9 @@ export function coverageSystem(doc: DocumentContext, suggest = false): string {
       "Assess, for every template section, how much information the conversation and the current document provide:",
       '"missing" (nothing usable), "partial" (some, with gaps), "covered" (enough to write it well).',
       "For each section give a one-line note on what is still missing (empty string if nothing).",
+      "Keep each note under 8 words, naming only the missing information.",
       "List the most important open questions. readyToDraft is true when every required section is at least partial.",
+      "Write notes, questions and reasons in the language the user writes in.",
     ].join(" "),
     suggest
       ? [
@@ -138,6 +158,7 @@ export function draftSystem(doc: DocumentContext, section: TemplateSection): str
     `Write the "${section.title}" section. Guidance: ${section.guidance}`,
     diagramInstruction(section),
     tableRule(doc, section),
+    WRITING_LANGUAGE,
     OUTPUT_RULES,
   ]
     .filter(Boolean)
@@ -165,7 +186,7 @@ export function checkSystem(section: TemplateSection): string {
   return [
     `Judge the completeness of this "${section.title}" section of a product document against its guidance: ${section.guidance}`,
     '"complete" when it fully satisfies the guidance, "partial" when something required is missing.',
-    "The note is one short line naming what is missing (empty string when complete).",
+    "The note names what is missing in under 8 words, in the section's language (empty string when complete).",
   ].join(" ");
 }
 
@@ -183,6 +204,7 @@ export function reviseSystem(
       : "",
     diagramInstruction(section),
     tableRule(doc, section),
+    "Keep the section's language unless the instruction asks for another.",
     OUTPUT_RULES,
   ]
     .filter(Boolean)

@@ -1,5 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
-import { ADMIN, signIn } from "../session";
+import { ADMIN, openActivity, openNewDocument, rail, signIn, writeMyself } from "../session";
+
+const versionLabel = (page: Page, text: string) => page.getByText(text, { exact: true });
 
 const prdTemplates = (page: Page) => page.getByRole("region", { name: "PRD templates" });
 
@@ -15,7 +17,7 @@ test("an admin publishes a custom PRD template and new PRDs use it", async ({ br
   await page.getByLabel("Name").fill("Acme PRD");
   await page.getByRole("button", { name: "Duplicate", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Acme PRD");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("v1 · Draft");
+  await expect(versionLabel(page, "v1 · Draft")).toBeVisible();
 
   await page.getByRole("button", { name: "+ Add section" }).click();
   const added = page.getByRole("group", { name: "New section" });
@@ -29,10 +31,10 @@ test("an admin publishes a custom PRD template and new PRDs use it", async ({ br
   const leave = page.getByRole("dialog", { name: "Leave without saving?" });
   await expect(leave).toBeVisible();
   await leave.getByRole("button", { name: "Cancel" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("v1 · Draft");
+  await expect(versionLabel(page, "v1 · Draft")).toBeVisible();
 
   await page.getByRole("button", { name: "Publish v1" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("v1 · Published");
+  await expect(versionLabel(page, "v1 · Published")).toBeVisible();
   await expect(page.getByRole("group", { name: "Rollout Plan" })).toContainText("rollout_plan");
 
   await page.goto("/admin/templates");
@@ -41,16 +43,16 @@ test("an admin publishes a custom PRD template and new PRDs use it", async ({ br
   await expect(family("Acme PRD")).toContainText("Default");
   await expect(family("Product Requirements Document")).not.toContainText("Default");
 
-  await page.getByRole("button", { name: "+ New", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "New document" });
+  const dialog = await openNewDocument(page);
   await expect(dialog.getByLabel("Template")).toHaveValue(/.+/);
   await expect(dialog.getByLabel("Template").locator("option:checked")).toHaveText(
     "Acme PRD · v1 (default)",
   );
   await dialog.getByLabel("Title").fill("Custom template doc");
   await dialog.getByRole("button", { name: "Create" }).click();
+  await writeMyself(page);
   await expect(page.getByRole("textbox", { name: "Rollout Plan", exact: true })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Outline" })).toContainText("0 of 13 complete");
+  await expect(rail(page)).toContainText("0 of 13 written");
 
   // Other specs create PRDs from the built-in: put it back as the default.
   await page.goto("/admin/templates");
@@ -89,16 +91,16 @@ test("an admin creates a blank TSD template and new TSDs can use it", async ({ b
   await expect(runbook).toContainText("Write guidance for the assistant");
   await runbook.getByLabel("Guidance").fill("Steps to operate and recover the service.");
   await page.getByRole("button", { name: "Publish v1" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("v1 · Published");
+  await expect(versionLabel(page, "v1 · Published")).toBeVisible();
 
-  await page.getByRole("button", { name: "+ New", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "New document" });
+  const dialog = await openNewDocument(page);
   await dialog.getByText("TSD", { exact: true }).click();
   await dialog.getByLabel("Template").selectOption({ label: "Acme TSD · v1" });
   await dialog.getByLabel("Title").fill("Blank template doc");
   await dialog.getByRole("button", { name: "Create" }).click();
+  await writeMyself(page);
   await expect(page.getByRole("textbox", { name: "Runbook", exact: true })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Outline" })).toContainText("0 of 1 complete");
+  await expect(rail(page)).toContainText("0 of 1 written");
 });
 
 test("a document upgrades to the template's newer version without losing content", async ({
@@ -110,13 +112,13 @@ test("a document upgrades to the template's newer version without losing content
   await page.getByLabel("Name").fill("Upgrade PRD");
   await page.getByRole("button", { name: "Duplicate", exact: true }).click();
   await page.getByRole("button", { name: "Publish v1" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("v1 · Published");
+  await expect(versionLabel(page, "v1 · Published")).toBeVisible();
 
-  await page.getByRole("button", { name: "+ New", exact: true }).click();
-  const create = page.getByRole("dialog", { name: "New document" });
+  const create = await openNewDocument(page);
   await create.getByLabel("Template").selectOption({ label: "Upgrade PRD · v1" });
   await create.getByLabel("Title").fill("Refunds on v1");
   await create.getByRole("button", { name: "Create" }).click();
+  await writeMyself(page);
   const risks = page.getByRole("textbox", { name: "Risks & Mitigations", exact: true });
   await risks.click();
   await page.keyboard.type("Refund fraud.");
@@ -126,7 +128,7 @@ test("a document upgrades to the template's newer version without losing content
   // v2 drops Risks & Mitigations and adds Rollout Plan.
   await page.goto("/admin/templates");
   await familyAction(page, "Upgrade PRD", "New version");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("v2 · Draft");
+  await expect(versionLabel(page, "v2 · Draft")).toBeVisible();
   await page
     .getByRole("group", { name: "Risks & Mitigations" })
     .getByRole("button", { name: "Remove section" })
@@ -136,7 +138,7 @@ test("a document upgrades to the template's newer version without losing content
   await added.getByLabel("Section title").fill("Rollout Plan");
   await page.getByRole("group", { name: "Rollout Plan" }).getByLabel("Guidance").fill("Phases.");
   await page.getByRole("button", { name: "Publish v2" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("v2 · Published");
+  await expect(versionLabel(page, "v2 · Published")).toBeVisible();
 
   await page.goto(documentUrl);
   await page.getByRole("button", { name: "Review upgrade" }).click();
@@ -165,11 +167,7 @@ test("an admin adds the example BRD → PRD → TSD from the command palette", a
   const documents = page.getByRole("region", { name: "Documents" });
   await expect(documents.getByRole("link")).toHaveCount(3);
   await documents.getByRole("link").filter({ hasText: "TSD" }).click();
-  await page
-    .getByRole("complementary", { name: "Assistant" })
-    .getByRole("tab", { name: "Trace" })
-    .click();
-  const trace = page.getByRole("complementary", { name: "Assistant" });
+  const trace = await openActivity(page, "trace");
   await expect(trace).toContainText("TR-001");
   await expect(trace).toContainText("FR-001");
 
@@ -206,7 +204,7 @@ test("an admin exports a template and imports the file under a new name", async 
   await dialog.getByRole("button", { name: "Import" }).click();
 
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Imported TSD");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("v1 · Draft");
+  await expect(versionLabel(page, "v1 · Draft")).toBeVisible();
   await expect(page.getByText("13 sections")).toBeVisible();
 
   // Not a template: explained in the dialog, nothing sent.

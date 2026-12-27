@@ -30,6 +30,8 @@ export const MermaidBlock = Node.create({
 /** Text for an empty section: an invitation while editing, a plain statement when read-only. */
 export type EmptyPlaceholder = { editable: string; readOnly: string };
 
+const COMMANDS_HINT = "Type '/' for commands";
+
 /**
  * Exactly the nodes and marks `packages/shared/document` accepts; anything else would fail to save.
  */
@@ -62,11 +64,9 @@ export function sectionExtensions(placeholder: EmptyPlaceholder | null) {
             // Read-only sections (viewers, approved documents) show it too.
             showOnlyWhenEditable: false,
             placeholder: ({ editor, node }) => {
-              if (editor.isEmpty)
-                return editor.isEditable ? placeholder.editable : placeholder.readOnly;
-              return editor.isEditable && node.type.name === "paragraph"
-                ? "Type '/' for commands"
-                : "";
+              if (editor.isEmpty && !editor.isEditable) return placeholder.readOnly;
+              if (editor.isEmpty && !editor.isFocused) return placeholder.editable;
+              return editor.isEditable && node.type.name === "paragraph" ? COMMANDS_HINT : "";
             },
           }),
         ]

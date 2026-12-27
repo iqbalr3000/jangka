@@ -23,6 +23,11 @@ function checkKey(config: ProviderConfig): void {
 
 /** Message marker that makes the fake stream slowly, so Stop can be exercised. */
 export const FAKE_SLOW_MARKER = "[slow]";
+/** In the conversation: every drafted section stops at the output limit. */
+export const FAKE_CUT_MARKER = "[cut]";
+/** In the conversation: the first structured call about it fails, the next one works. */
+export const FAKE_FLAKY_MARKER = "[flaky]";
+const failedOnce = new Set<string>();
 
 function reply(lastUser: string): string {
   return `This is a fake reply to: ${lastUser.slice(0, 200)}`;
@@ -106,6 +111,10 @@ export function fakeProvider(config: ProviderConfig): LLMProvider {
         await new Promise((resolve) => setTimeout(resolve, slow ? 60 : 5));
         yield { type: "text", delta: word };
       }
+      if (lastUser.includes(FAKE_CUT_MARKER) && req.system?.includes('Write the "')) {
+        yield { type: "error", error: new LLMError("truncated") };
+        return;
+      }
       yield {
         type: "done",
         usage: { inputTokens: req.messages.length * 10, outputTokens: words.length },
@@ -117,6 +126,11 @@ export function fakeProvider(config: ProviderConfig): LLMProvider {
         async (attemptReq, jsonSchema) => {
           checkKey(config);
           if (signal?.aborted) throw new LLMError("aborted");
+          const prompt = JSON.stringify(attemptReq.messages);
+          if (prompt.includes(FAKE_FLAKY_MARKER) && !failedOnce.has(prompt)) {
+            failedOnce.add(prompt);
+            throw new LLMError("provider_down");
+          }
           attemptReq.onUsage?.({ inputTokens: attemptReq.messages.length * 10, outputTokens: 20 });
           return queued.length > 0 ? queued.shift() : sampleFromSchema(jsonSchema);
         },

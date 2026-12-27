@@ -1,4 +1,5 @@
 import { useRouterState } from "@tanstack/react-router";
+import { Menu, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { isPlainKey, modKeyLabel } from "@/lib/keyboard";
 import { CommandPalette } from "./command-palette";
@@ -8,7 +9,9 @@ import type { ShellUser } from "./shell-types";
 import { UserMenu } from "./user-menu";
 import { Wordmark } from "./wordmark";
 
-export function TopBar({ user }: { user?: ShellUser }) {
+type TopBarProps = { user?: ShellUser; onOpenMenu: () => void };
+
+export function TopBar({ user, onOpenMenu }: TopBarProps) {
   const [creating, setCreating] = useState(false);
   const [searching, setSearching] = useState(false);
 
@@ -33,30 +36,27 @@ export function TopBar({ user }: { user?: ShellUser }) {
   });
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-4 border-b border-border bg-card px-4">
-      <Wordmark className="w-52 shrink-0" />
-      <div className="flex flex-1 justify-center">
-        <button
-          type="button"
-          disabled={!user}
-          onClick={() => setSearching(true)}
-          className="flex h-8 w-full max-w-[480px] items-center gap-2 rounded-sm border border-border bg-secondary px-2.5 text-[13px] text-muted-foreground hover:bg-surface-hover disabled:cursor-default"
-        >
-          <kbd className="rounded-[3px] border border-border bg-card px-[5px] py-px font-mono text-[11px] font-medium">
-            {modKeyLabel}K
-          </kbd>
-          Search documents…
-        </button>
-      </div>
+    <header className="flex h-14 shrink-0 items-center gap-2 px-4">
+      <button
+        type="button"
+        aria-label="Open navigation"
+        onClick={onOpenMenu}
+        className="flex size-8 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-surface-hover md:hidden"
+      >
+        <Menu className="size-4" aria-hidden />
+      </button>
+      <Wordmark className="shrink-0 md:w-56" />
       <button
         type="button"
         disabled={!user}
-        title="New document (N)"
-        onClick={() => setCreating(true)}
-        className="h-8 rounded-sm bg-primary px-3 text-[13px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
+        onClick={() => setSearching(true)}
+        className="ml-auto flex size-9 min-w-0 items-center justify-center gap-2.5 rounded-sm border border-border bg-card text-[13px] text-muted-foreground hover:border-border-strong disabled:cursor-default sm:ml-0 sm:w-full sm:max-w-130 sm:justify-start sm:px-3"
       >
-        + New
+        <Search className="size-4 shrink-0" aria-hidden />
+        <span className="sr-only truncate sm:not-sr-only">Search titles and document content…</span>
+        <kbd className="ml-auto hidden font-mono text-[11px] sm:block">{modKeyLabel}K</kbd>
       </button>
+      <span className="hidden flex-1 sm:block" />
       {user && (
         <CommandPalette
           open={searching}

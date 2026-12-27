@@ -9,6 +9,7 @@ import { AddProviderFlow } from "@/components/llm/add-provider-flow";
 import { DefaultModelCard } from "@/components/llm/default-model-card";
 import { EditProviderDialog } from "@/components/llm/edit-provider-dialog";
 import { LoadingRows } from "@/components/loading-rows";
+import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -81,21 +82,15 @@ function LlmProvidersPage() {
   const error = providers.error ?? retest.error ?? setEnabled.error;
 
   return (
-    <div className="flex flex-col gap-6 px-10 pt-7 pb-10">
-      <header className="flex items-end gap-3">
-        <div className="flex flex-1 flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">Admin</span>
-          <h1 className="text-2xl font-semibold tracking-[-0.02em]">LLM providers</h1>
-          <p className="max-w-[620px] text-sm text-muted-foreground">
-            Jangka sends interview, drafting and revision requests to these providers. Keys are
-            encrypted at rest and never shown again.
-          </p>
-        </div>
-        <Button size="sm" onClick={() => setAdding(true)} disabled={!providers.data}>
-          + Add provider
+    <Page
+      title="LLM providers"
+      description="Jangka sends interview, drafting and revision requests to these providers. Keys are encrypted at rest and never shown again."
+      actions={
+        <Button onClick={() => setAdding(true)} disabled={!providers.data}>
+          Add provider
         </Button>
-      </header>
-
+      }
+    >
       {error && <ErrorBanner>{errorMessage(error)}</ErrorBanner>}
 
       <DefaultModelCard providers={items} />
@@ -172,7 +167,7 @@ function LlmProvidersPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </Page>
   );
 }
 
@@ -195,14 +190,14 @@ function ProviderRow({
   return (
     <div
       className={cn(
-        "flex items-center gap-4 border-b border-border px-4 py-3 text-sm last:border-b-0",
+        "flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-3 text-sm last:border-b-0",
         !provider.enabled && "text-muted-foreground",
       )}
     >
       <span className="flex size-8 shrink-0 items-center justify-center rounded-sm bg-secondary font-semibold">
         {kindLabels[provider.kind][0]}
       </span>
-      <span className="flex min-w-0 flex-1 flex-col">
+      <span className="flex min-w-0 flex-1 basis-48 flex-col">
         <span className="flex items-center gap-2 font-medium">
           {kindLabels[provider.kind]}
           {provider.isDefault && (
@@ -217,7 +212,7 @@ function ProviderRow({
           {provider.baseUrl && ` · ${provider.baseUrl}`}
         </span>
       </span>
-      <span className="flex w-44 flex-col text-xs">
+      <span className="flex w-44 flex-1 flex-col text-xs sm:flex-none">
         <span className="flex items-center gap-1.5 text-sm">
           <span className={cn("size-2 rounded-full", toneClass[status.tone])} aria-hidden />
           {status.label}

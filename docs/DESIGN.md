@@ -52,7 +52,7 @@ shadcn/ui components consume these via the Tailwind theme.
 | `--primary-fg`      | `#FFFFFF`   | `#0C0F14`   | Text on primary                               |
 | `--grid`            | `#1D4ED80F` | `#6E9BFF14` | Blueprint grid minor lines (8 px)             |
 | `--grid-major`      | `#1D4ED81A` | `#6E9BFF24` | Blueprint grid major lines (40 px)            |
-| `--status-empty`    | `#A8A29E`   | `#5B6473`   | Section: empty                                |
+| `--status-empty`    | `#85807B`   | `#7B8596`   | Section: empty (icons only, never text)       |
 | `--status-partial`  | `#B45309`   | `#F0A14A`   | Section: partial, warnings                    |
 | `--status-complete` | `#15803D`   | `#4ADE80`   | Section: complete, success                    |
 | `--danger`          | `#B91C1C`   | `#F87171`   | Errors, destructive actions                   |
@@ -107,33 +107,35 @@ Status is never communicated by color alone: always paired with an icon and labe
 
 ## 5. App shell
 
-Visual reference: `docs/design/Jangka Mockups.dc.html` (artboard 1c).
+Redesigned 2026-12-27, see `docs/plans/spec-ux-refresh.md`. The mockups in `docs/design/` show the earlier layout.
 
 ```
-┌──────────────────────────────────────────────────────────────────────────┐
-│ jΛngka   [⌘K Search documents…]                        [+ New]  (IR) ▾  │  56px top bar
-├──────────────┬───────────────────────────────────────────────────────────┤
-│ (A) Acme     │                                                           │
-│ Home         │                     Main content                          │
-│ Personal     │                                                           │
-│ COLLECTIONS +│                                                           │
-│ ▸ Product 12 │                                                           │
-│ ▾ Platform   │                                                           │
-│  │ ▸ Payments│                                                           │
-│ ▸ Archive    │                                                           │
-│              │                                                           │
-│ ‹‹ Collapse ⌘B                                                           │
-└──────────────┴───────────────────────────────────────────────────────────┘
-  240px sidebar, collapsible to 56px icons
+  jΛngka        [⌕ Search titles and document content…  ⌘K]        🔔 (IR) ▾   56px, on --surface-2
+  Home         ╭───────────────────────────────────────────────────────────╮
+  Reviews    1 │ Platform                      ⋯  [New collection] [New…]  │   page bar, 53px
+  Personal     ├───────────────────────────────────────────────────────────┤
+  Collections +│                                                           │
+   ▫ Our docs  │                     Page content                          │   the "sheet": --surface,
+  ▾ ▫ Platform │                                                           │   border, 10px radius
+  │  ▫ Payments│                                                           │
+  │ PRD Refund │                                                           │
+  Archived     │                                                           │
+  ‹‹ Collapse  ╰───────────────────────────────────────────────────────────╯
+  256px sidebar, collapsible to 56px icons
 ```
 
+- Header and sidebar share `--surface-2`; the page is one `--surface` sheet, so few divider lines are needed.
 - Wordmark `jΛngka`: 19 px, weight 700, letter-spacing −0.045em, `Λ` (inline SVG) in `--primary`.
-- Sidebar: org block (initial, org name, host) on top; Home / Personal; `COLLECTIONS` header (mono, 11 px) with `+`;
-  tree with document counts and `--border-strong` guide lines; active collection = surface bg + `--primary` inset left bar.
-- **Admin lives in the profile menu** (avatar ▾: name/email/role, Profile & preferences, Theme, Admin panel, Sign out),
-  not in the sidebar. Admin pages swap the sidebar for an admin nav with "← Back to documents".
-- `⌘B` collapses the sidebar (state remembered per browser). Theme: System / Light / Dark, remembered per browser.
-- `+ New` opens the New document dialog (type, title, collection, optional source document).
+- **Page bar** on every page: title left, page actions right, the primary button last. Nothing page-level in the header.
+- Sidebar: Home, Reviews, Personal, then the collection tree and Archived. The same on every page, documents included.
+  Expanding a collection lists sub-collections, its 5 newest documents and "Show all N". Active row: soft primary tint
+  with primary text.
+- **Admin lives in the profile menu** (avatar ▾: name/email/role, Theme, Admin panel, Sign out), not in the sidebar.
+  Admin pages swap the sidebar for an admin nav with "Back to documents".
+- `⌘B` collapses the sidebar (state remembered per browser). Below 768 px a menu button opens it as a drawer.
+  Theme: System / Light / Dark, remembered per browser.
+- New document (button on Home and collections, or `N`) opens a dialog: type, title, collection with who can see the
+  document, optional source document.
 - `⌘K` command palette: jump to document, collection, admin page; actions like "New PRD".
 - Collections the user can't view never appear in the tree.
 
@@ -165,71 +167,80 @@ sidebar item (until `review`), "Profile & preferences" page (later).
 ### 6.2 Home / collection view
 
 ```
-Platform / Payments                                   [+ New]  [⋯]
-Access: Edit (via Engineering)                                         ← why you have access
+Platform / Payments      Access: Edit (via Engineering)   ⋯ [New collection] [New document]
 
-┌ Collections ─────────────────────────────────────────────────────────┐
-│ ▣ Gateway           4 docs                                           │
+Collections
+┌──────────────────────────────────────────────────────────────────────┐
+│ ▫ Gateway                                                4 documents │
 └──────────────────────────────────────────────────────────────────────┘
-┌ Documents ───────────────────────────────────────────────────────────┐
-│ TYPE  TITLE                          STATUS      COMPLETE   UPDATED  │
-│ PRD   Refund self-service            In review   ●●●●●●◐○   2h ago   │
-│ TSD   Refund service design          Draft       ●●●○○○○○   1d ago   │
-│ BRD   Faster refunds                 Approved    ●●●●●●●●   1w ago   │
+Documents 3
+┌──────────────────────────────────────────────────────────────────────┐
+│ PRD   Refund self-service            In review   ▬▬▬▬▬▬▭▭   2h ago   │
+│                                                  9 of 12             │
+│ TSD   Refund service design          Draft       ▬▬▭▭▭▭▭▭   1d ago   │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-- Type badge: monospace, outlined (`BRD`, `PRD`, `TSD`), not color-coded by type.
-- Completeness strip: one dot per template section.
-- Empty collection: grid background, "No documents yet" + `[+ New PRD]`.
+- **Home**: Recent documents (8, by anyone, with their collection), Waiting for your review (hidden when empty), and
+  Collections. Before the first own document it offers three cards: BRD, PRD, TSD with a line on when to use each.
+- One row layout for documents everywhere. Type badge: monospace, outlined, not color-coded by type.
+- Completeness is "N of M" sections with content, as a bar and in words.
 
 ### 6.3 Document workspace (core screen)
 
 ```
-┌──────────────────────────────────────────────────────────────────────────────────┐
-│ ← Payments   PRD  Refund self-service        Draft ▾   [Draft all] [Export ▾] ⋯ │
-├────────────────┬───────────────────────────────────────────┬─────────────────────┤
-│ OUTLINE        │                                           │ Chat│History│Trace  │
-│ ● Overview     │  ## Problem Statement                     │                     │
-│ ● Problem      │                                           │ COVERAGE  7/12      │
-│ ◐ Goals        │  Customers wait 5–7 days for refunds…     │ ● Overview          │
-│ ○ Personas     │                                           │ ◐ Goals             │
-│ ● User stories │  ## Goals & Success Metrics       ◐ [⟳]  │ ○ Personas          │
-│ ◐ FR           │  ┊ Partial: success metric has no target  │ …                   │
-│ ○ NFR          │                                           │ ─────────────────── │
-│ ● User flow ◇  │  ## User Flow                             │ AI  Who triggers a  │
-│ ○ Out of scope │  ┌ mermaid ───────────── [Source|Preview]┐│     refund: customer│
-│ …              │  │   (rendered flowchart)                ││     or CS agent?    │
-│                │  └───────────────────────────────────────┘│                     │
-│                │                                           │ [Type a reply…   ]  │
-│                │                                           │ [↑ Send]            │
-├────────────────┴───────────────────────────────────────────┴─────────────────────┤
-  220px              flexible, max 72ch text                       360px, resizable
+Interview                                        Written
+┌───────────────┬──────────────────────────┐     ┌───────────────┬──────────────────────────┐
+│ 9 of 12 ready │           ┌────────────┐ │     │ 9 of 12       │  # Refund self-service   │
+│ ● Overview    │           │ You: …     │ │     │   written     │  ↑ BRD · Faster refunds  │
+│ ◐ User Stories│           └────────────┘ │     │ ● Overview    │                          │
+│   Needs: what │ ┌────────────┐           │     │▐● Problem     │  ## Problem Statement    │
+│   if rejected │ │ AI: …?     │           │     │ ◐ User Stories│  Customers wait 5–7 days │
+│ ○ Risks       │ └────────────┘           │     │   Needs: …    │                          │
+│   Optional,   │ ┌──────────────────────┐ │     │ ○ Risks       │ ┌──────────────────────┐ │
+│   not covered │ │ Ready to draft.      │ │     │               │ │ Ask for a change…    │ │
+│               │ │ Reply…               │ │     │               │ │               [Send] │ │
+│               │ │ [Draft 9 sections]   │ │     │               │ └──────────────────────┘ │
+└───────────────┴──────────────────────────┘     └───────────────┴──────────────────────────┘
+  232px rail       680px column                    rail             max 72ch text, Activity 360px on demand
 ```
 
-- **Outline:** status icon + title; click scrolls to section; ◇ marks sections expecting a diagram.
-- **Section header actions** (on hover/focus): `⟳ Revise`, `History`, `Copy link`.
-- **Partial/empty hint:** one-line note under the heading from the completeness check, in `--status-partial` / `--status-empty`.
-- **Empty section placeholder:** dashed border box: "Not enough information yet. [Ask me about this]" — clicking pre-fills the chat.
+- **Chat first.** A new document opens on one question with a large composer ("Write it myself instead" skips it; with a
+  source, "Draft from <title>" is the primary button). The conversation is the page until something is written.
+- **Section rail**, always open, left of the text: heading with progress, a status icon per section, and what it still
+  needs. Click: asks about the section during the interview, scrolls to it later. The section being read is highlighted.
+- **Draft sits beside Send** in the composer and names what it writes: "Draft 9 sections". It is primary once no
+  required section is missing and nothing is being typed; there is one primary button per area.
+- **After drafting** the composer stays docked under the document, with the latest reply above it (dismissible). Chat,
+  History, Trace and Comments open from Activity (`⌘.`), closed by default.
+- **Page bar** primary button follows the status: Send for review → Approve document (or the reviewer's own verdict) →
+  Export.
+- **Section actions** (on hover/focus; always shown on touch): Comment, History, Revise, `⋯` Draft / Redraft. A status
+  word appears only when a section needs attention: Empty, Needs more detail, Incomplete, Drafting, Queued.
+- **Empty section:** the template's question as placeholder, and "Ask the assistant about this", which pre-fills the
+  composer.
 - **Editing (Notion-like):** selecting text shows a floating format menu (Turn into, bold, italic, code, link) — no
   toolbar in the layout. Hovering a block shows a gutter: `+` (wide screens) inserts below, `⋮⋮` opens Turn into /
   Duplicate / Move up / Move down / Delete. `/` opens the block menu; the focused empty line hints "Type '/' for
   commands". Clicking under the last block continues the section.
-- **Coverage panel** sits at the top of Chat; collapses to a single line `Coverage 7/12 ▸` once drafting starts. While
-  the last reply's coverage is assessed it shows "Updating…"; the composer is already usable.
-- Panels collapse: `⌘\` toggles outline, `⌘.` toggles right panel.
+- While the last reply's coverage is assessed the rail shows "Updating…"; the composer is already usable.
+- `⌘\` toggles the rail, `⌘.` toggles Activity.
 
 ### 6.4 Drafting & streaming state
 
 ```
-│ ## Functional Requirements                         Drafting… [■ Stop] │
+│ ## Functional Requirements  Drafting…                                  │
 │ FR-001  Customer can request a refund from order detail page▍          │
+│ ┌──────────────────────────────────────────────────────────────────┐   │
+│ │ Drafting Functional Requirements  6 of 9                  [Stop] │   │
+│ └──────────────────────────────────────────────────────────────────┘   │
 ```
 
-- Only the active section shows the caret and a subtle left border in `--primary`.
-- Queued sections show "Queued" in the outline; completed ones update status live.
-- `Stop` is always visible in the top bar while any generation runs; `Esc` also stops.
-- If the user starts typing in a section being drafted: pause that section's stream and ask "Keep your edit or resume drafting?".
+- Only the active section shows the caret and a subtle left border in `--primary`; the view follows it.
+- Queued sections have an outlined primary icon in the rail; completed ones update live.
+- The composer's place shows the progress, with `Stop` where Send was; `Esc` also stops.
+- Sections waiting for their draft are locked for editing.
+- A section the model didn't finish is kept and marked "Incomplete", with Draft again and Keep as is.
 
 ### 6.5 Revise with diff
 
@@ -312,14 +323,15 @@ Custom components (in `apps/web/src/components/`):
 | `AppShell`                                | Top bar, sidebar, command palette mount                         |
 | `CollectionTree`                          | Lazy tree, drag-and-drop move (with permission check feedback)  |
 | `DocTypeBadge`                            | Mono outlined `BRD`/`PRD`/`TSD`                                 |
-| `CompletenessStrip` / `SectionStatusIcon` | Dots and ○ ◐ ● icons with labels                                |
-| `SectionOutline`                          | Outline list with status, diagram marker, queued state          |
+| `Page` / `PageBar`                        | The bar every page shares, and the page's content column        |
+| `CompletenessBar` / `SectionStatusIcon`   | "N of M" with a bar; ○ ◐ ● icons with labels                    |
+| `SectionRail`                             | Sections with status and what they need; a line when narrow     |
 | `DocumentEditor`                          | TipTap with section boundaries, read-only per permission        |
 | `MermaidBlock`                            | Source/Preview toggle, render error badge, "Fix with assistant" |
 | `StreamingSection`                        | Renders streamed markdown into a section with caret             |
 | `SectionDiff`                             | Inline / side-by-side diff with accept/discard                  |
-| `CoverageChecklist`                       | Interview coverage list, collapsible                            |
-| `ChatPanel`                               | Messages, composer, stop, @section mentions                     |
+| `AssistantDock` / `ChatComposer`          | Alerts, latest reply, suggestions, composer with Draft and Stop |
+| `ActivityPanel`                           | Chat, History, Trace and Comments, on demand                    |
 | `RequirementChip` / `TraceLink`           | IDs, upstream links, restricted state                           |
 | `PermissionMatrix` / `PermissionCell`     | Staged grant editing with inherit display                       |
 | `ExportDialog`                            | Format options, empty-section warning, job progress             |
@@ -330,10 +342,11 @@ Custom components (in `apps/web/src/components/`):
 | State                   | Treatment                                                                                      |
 | ----------------------- | ---------------------------------------------------------------------------------------------- |
 | Loading                 | Skeletons matching layout; no spinners for page loads > 300 ms                                 |
-| Streaming               | Caret in active section, Stop button in top bar, outline shows Queued/Drafting                 |
-| Empty section           | Dashed placeholder with "Ask me about this"                                                    |
-| No LLM configured       | Draft/Revise disabled with tooltip; admins get a link to `/admin/llm`                          |
-| Provider error          | Inline error in chat with normalized message + Retry; partial output kept                      |
+| Streaming               | Caret in active section, progress and Stop in the composer's place, rail shows Drafting/queued |
+| Empty section           | The template's question, and "Ask the assistant about this"                                    |
+| No LLM configured       | The document opens in the editor; a line says so, with a link to `/admin/llm` for admins       |
+| Provider error          | Inline error above the composer with normalized message + Retry; partial output kept           |
+| Coverage check failed   | "Coverage couldn't be checked… Your messages are saved." with Try again                        |
 | Revision conflict       | Banner on section: "Updated by Rina 1m ago. [View their version] [Overwrite] [Merge manually]" |
 | Restricted              | Lock icon + "Restricted document"; never show titles or counts of restricted items             |
 | Read-only (View access) | Editor read-only, chat and Draft hidden, banner "You have view access"                         |
@@ -345,7 +358,7 @@ Custom components (in `apps/web/src/components/`):
 | ----------- | ------------------------------- |
 | `⌘K`        | Command palette                 |
 | `N`         | New document (browsers reserve `⌘N`) |
-| `⌘\` / `⌘.` | Toggle outline / right panel    |
+| `⌘\` / `⌘.` | Toggle section rail / Activity  |
 | `⌘Enter`    | Send chat message / accept diff |
 | `Esc`       | Stop generation / discard diff  |
 | `⌘⇧E`       | Export                          |
@@ -356,8 +369,10 @@ Custom components (in `apps/web/src/components/`):
 - WCAG 2.1 AA contrast for all text tokens in both themes; visible 2 px `--primary` focus ring.
 - Streaming text uses `aria-live="polite"` per section, throttled to avoid screen-reader spam.
 - All icons with meaning have text labels or `aria-label`.
-- ≥ 1280 px: three panes. 1024–1279 px: outline collapses to icons. < 1024 px: single pane with tabs (Document / Assistant / Outline).
-- < 768 px: read, comment, and export only; editing and admin show "Best on a larger screen".
+- No page scrolls sideways from 360 px up; wide admin tables scroll inside their own box.
+- The section rail is a column while the document area has 768 px or more, otherwise a line that opens the list.
+- Activity stands beside the document from 1024 px and covers it below that.
+- < 1024 px: the sidebar starts collapsed. < 768 px: it is a drawer.
 
 ## 11. Export styling (PDF / DOCX)
 

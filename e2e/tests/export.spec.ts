@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { ADMIN, signIn } from "../session";
+import { ADMIN, openNewDocument, signIn, writeMyself } from "../session";
 
 const saveStatus = (page: Page) => page.getByRole("status").filter({ hasText: /Sav|Conflict/ });
 
@@ -21,10 +21,11 @@ async function exportAs(page: Page, format: "PDF" | "DOCX") {
 
 test("export a PRD with a diagram to PDF and DOCX", async ({ browser }) => {
   const page = await signIn(browser, ADMIN);
-  await page.getByRole("button", { name: "+ New", exact: true }).click();
-  await page.getByLabel("Title").fill("Refund export");
-  await page.getByRole("button", { name: "Create" }).click();
+  const dialog = await openNewDocument(page);
+  await dialog.getByLabel("Title").fill("Refund export");
+  await dialog.getByRole("button", { name: "Create" }).click();
   await expect(page.getByLabel("Document title")).toHaveValue("Refund export");
+  await writeMyself(page);
 
   await page.getByRole("textbox", { name: "Overview", exact: true }).click();
   await page.keyboard.type("Customers request refunds themselves.");

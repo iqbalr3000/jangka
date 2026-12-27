@@ -52,6 +52,28 @@ describe("gemini streamText", () => {
     expect(JSON.stringify(body.systemInstruction)).toContain("Be brief");
   });
 
+  it.each([
+    ["MAX_TOKENS", "truncated"],
+    ["SAFETY", "refused"],
+  ])("ends a stream that finished with %s as %s, keeping text and usage", async (reason, code) => {
+    const last = response("", { promptTokenCount: 8, candidatesTokenCount: 2 });
+    stub.handle(() => ({
+      sse: [
+        { data: response("Half") },
+        { data: { ...last, candidates: [{ finishReason: reason, index: 0 }] } },
+      ],
+    }));
+
+    const events = await collect(provider().streamText(req));
+
+    expect(events[0]).toEqual({ type: "text", delta: "Half" });
+    expect(events.at(-1)).toMatchObject({
+      type: "error",
+      error: { code },
+      usage: { inputTokens: 8, outputTokens: 2 },
+    });
+  });
+
   it("maps Gemini's 400 invalid-key response to auth, without leaking the key", async () => {
     stub.handle(() => ({
       status: 400,

@@ -1,18 +1,19 @@
 <p align="center">
-  <img src="docs/assets/jangka-logo-light.png#gh-light-mode-only" alt="Jangka — Precise specs for product & engineering teams." width="440">
-  <img src="docs/assets/jangka-logo-dark.png#gh-dark-mode-only" alt="Jangka — Precise specs for product & engineering teams." width="440">
+  <img src="docs/assets/jangka-banner.svg" alt="Jangka" width="100%">
 </p>
 
 <p align="center">
-  Self-hosted workspace for writing <b>BRD</b>, <b>PRD</b> and <b>TSD</b> documents with LLM assistance.
+  <b>Precise specs for product &amp; engineering teams.</b><br>
+  A self-hosted workspace where an AI assistant interviews you, then writes the BRD, PRD or TSD.
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1D4ED8" alt="MIT license"></a>
-  <a href="https://github.com/iqbalr3000/jangka/releases"><img src="https://img.shields.io/github/v/release/iqbalr3000/jangka?include_prereleases&color=1D4ED8" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/node-24_LTS-1D4ED8" alt="Node 24 LTS">
-  <img src="https://img.shields.io/badge/postgres-18-1D4ED8" alt="Postgres 18">
-  <img src="https://img.shields.io/badge/deploy-docker-1D4ED8" alt="Docker">
+  <a href="https://github.com/iqbalr3000/jangka/releases"><img src="https://img.shields.io/github/v/release/iqbalr3000/jangka?include_prereleases&style=flat-square&color=1D4ED8" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1D4ED8?style=flat-square" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/Docker-1D4ED8?style=flat-square&logo=docker&logoColor=white" alt="Docker">
+  <img src="https://img.shields.io/badge/PostgreSQL-18-1D4ED8?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL 18">
+  <img src="https://img.shields.io/badge/Node.js-24_LTS-1D4ED8?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js 24 LTS">
+  <img src="https://img.shields.io/badge/TypeScript-strict-1D4ED8?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript, strict mode">
 </p>
 
 <p align="center">
@@ -23,45 +24,54 @@
   <a href="#documentation">Docs</a>
 </p>
 
+<p align="center">
+  <img src="docs/assets/screens.png" alt="Three Jangka screens: an interview for a delivery slot PRD with 9 of 12 sections ready to draft, a finished PRD with a user flow diagram on a phone, and the same PRD in dark mode" width="100%">
+</p>
+
+<p align="center">
+  <sub>The interview, and a finished PRD on a phone in light and dark mode. Example data, taken from <code>main</code>; 1.0.0-rc.1 still has the previous layout.</sub>
+</p>
+
 <br>
 
 ## Why Jangka
 
 Generic AI chat turns one prompt into a long, polished document full of invented assumptions.
-Jangka works the other way around: the assistant **interviews** you, shows which template sections
-are still missing information, and drafts each section into a **standardized template**. Sections
-it has no information for stay empty instead of being made up.
+Jangka asks first. The assistant **interviews** you, shows which template sections still need
+information, and drafts each section into a **standardized template**. Sections it has no
+information for stay empty.
 
-It installs like Metabase: one Docker image plus Postgres. One instance serves one organization,
-and you bring your own LLM key, so internal requirements never pass through a third-party SaaS.
+It installs like Metabase: one Docker image plus Postgres. One instance serves one organization.
+You bring your own LLM key, so your requirements stay on your server and go only to the LLM
+provider you choose.
 
 <br>
 
 ## Features
 
-**Writing**
+### Writing
 
-- Interview-first drafting, section by section, streamed live
-- Built-in BRD / PRD / TSD templates, plus custom templates
-- Completeness check that shows empty and partial sections at a glance
-- Rewrite a section with an instruction and review the diff before accepting
-- Rich-text editor with Mermaid diagrams, edited as code and rendered live
+- **Interview first.** A list next to the chat shows which sections are ready to draft and what the others still need.
+- **Drafted section by section.** Text streams in live, and you can stop it at any time.
+- **You approve every rewrite.** Ask for a change to a section and review the diff before accepting it.
+- **Standard templates.** BRD, PRD and TSD are built in, and you can add your own.
+- **Diagrams in the document.** Mermaid diagrams are edited as code and rendered in place.
 
-**Collaboration**
+### Working together
 
-- Collections with group-based permissions (No access / View / Edit)
-- Review workflow with comments and approvals
-- Traceability from BRD → PRD → TSD, with impact flags when an upstream requirement changes
-- Section history and an audit log
-- Full-text search
+- **Traceability.** Requirements link from BRD to PRD to TSD, and a change upstream flags what it affects.
+- **Reviews.** Assign reviewers, comment on sections, and approve or request changes.
+- **Permissions by collection.** Groups get No access, View or Edit.
+- **History.** Every section keeps its versions, and an audit log records who changed what.
+- **Search.** Full-text search covers titles and document content.
 
-**Operations**
+### Running it
 
-- DOCX and PDF export
-- LLM providers: Anthropic, OpenAI-compatible, Gemini
-- Email + password login, or SSO with Google or any OIDC provider
-- Provider keys and OIDC secrets encrypted at rest (AES-256-GCM)
-- No telemetry. The only external dependency is Postgres
+- **Your choice of AI.** Anthropic, Gemini or any OpenAI-compatible provider. Admins pick the model for the whole team.
+- **Export.** DOCX and PDF.
+- **Sign-in.** Email and password, or SSO with Google or any OIDC provider.
+- **Encrypted secrets.** Provider keys and OIDC secrets are encrypted at rest with AES-256-GCM.
+- **Nothing extra to run.** Postgres is the only dependency, and there is no telemetry.
 
 <br>
 
@@ -243,7 +253,7 @@ Conventions and hard rules for contributors are in [`CLAUDE.md`](CLAUDE.md).
 | [`docs/plans/`](docs/plans/)           | Roadmap and per-feature specs               |
 | [`docs/adr/`](docs/adr/)               | Architecture decision records               |
 | [`docs/releases/`](docs/releases/)     | Release notes per version                   |
-| [`docs/assets/`](docs/assets/)         | Logo, mark and app icons                    |
+| [`docs/assets/`](docs/assets/)         | Banner, screenshots, logo and app icons     |
 
 <br>
 

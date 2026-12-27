@@ -40,6 +40,7 @@ export const instanceSettings = pgTable(
       onDelete: "set null",
     }),
     defaultModel: text("default_model"),
+    defaultModelContext: integer("default_model_context"),
     passwordLoginEnabled: boolean("password_login_enabled").notNull().default(true),
     // Doc type → template family name preselected for new documents.
     defaultTemplates: jsonb("default_templates").notNull().default({}),
@@ -272,6 +273,8 @@ export const documentSections = pgTable(
     completeness: text("completeness", { enum: ["empty", "partial", "complete"] })
       .notNull()
       .default("empty"),
+    completenessNote: text("completeness_note").notNull().default(""),
+    cutOff: boolean("cut_off").notNull().default(false),
     // Optimistic lock: every write must name the revision it was based on.
     revision: integer("revision").notNull().default(0),
     updatedBy: uuid("updated_by").references(() => users.id),

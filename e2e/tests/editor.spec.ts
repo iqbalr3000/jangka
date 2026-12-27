@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { ADMIN, signIn } from "../session";
+import { ADMIN, openNewDocument, signIn, writeMyself } from "../session";
 
 const saveStatus = (page: Page) => page.getByRole("status").filter({ hasText: /Sav|Conflict/ });
 
@@ -7,10 +7,11 @@ test("blocks: slash insert, line after a table, bubble formatting, gutter delete
   browser,
 }) => {
   const page = await signIn(browser, ADMIN);
-  await page.getByRole("button", { name: "+ New", exact: true }).click();
-  await page.getByLabel("Title").fill("Editor blocks");
-  await page.getByRole("button", { name: "Create" }).click();
+  const dialog = await openNewDocument(page);
+  await dialog.getByLabel("Title").fill("Editor blocks");
+  await dialog.getByRole("button", { name: "Create" }).click();
   await expect(page.getByLabel("Document title")).toHaveValue("Editor blocks");
+  await writeMyself(page);
 
   const overview = page.getByRole("textbox", { name: "Overview", exact: true });
   await overview.click();

@@ -25,7 +25,7 @@
   --primary-fg: #ffffff;
   --grid: #1d4ed80f;
   --grid-major: #1d4ed81a;
-  --status-empty: #a8a29e;
+  --status-empty: #85807b;
   --status-partial: #b45309;
   --status-complete: #15803d;
   --danger: #b91c1c;
@@ -51,7 +51,7 @@
   --primary-fg: #0c0f14;
   --grid: #6e9bff14;
   --grid-major: #6e9bff24;
-  --status-empty: #5b6473;
+  --status-empty: #7b8596;
   --status-partial: #f0a14a;
   --status-complete: #4ade80;
   --danger: #f87171;
@@ -76,7 +76,7 @@
     --primary-fg: #0c0f14;
     --grid: #6e9bff14;
     --grid-major: #6e9bff24;
-    --status-empty: #5b6473;
+    --status-empty: #7b8596;
     --status-partial: #f0a14a;
     --status-complete: #4ade80;
     --danger: #f87171;
@@ -302,26 +302,20 @@
     & .selectedCell {
       background: color-mix(in srgb, var(--primary) 12%, transparent);
     }
-    /* Empty section: dashed placeholder box. */
-    &:has(> p.is-editor-empty:only-child) {
-      border: 1px dashed var(--border-strong);
-      border-radius: var(--radius-sm);
-      padding: 10px 14px;
-    }
     /* Hint on the focused empty line of a non-empty section. */
     &.ProseMirror-focused p.is-empty:not(.is-editor-empty)::before {
       content: attr(data-placeholder);
       float: left;
       height: 0;
       pointer-events: none;
-      color: var(--status-empty);
+      color: var(--text-muted);
     }
     & p.is-editor-empty:first-child::before {
       content: attr(data-placeholder);
       float: left;
       height: 0;
       pointer-events: none;
-      color: var(--status-empty);
+      color: var(--text-muted);
     }
   }
 

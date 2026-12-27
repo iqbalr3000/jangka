@@ -1,21 +1,22 @@
 import { type DraftSection, type TemplateDetail, templateDetail } from "@jangka/shared/templates";
 import { REQUIREMENT_KINDS_BY_TYPE } from "@jangka/templates";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, Link, useBlocker, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Plus } from "lucide-react";
+import { createFileRoute, useBlocker, useNavigate } from "@tanstack/react-router";
+import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { TemplateSectionCard } from "@/components/admin/template-section-card";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { DocTypeBadge } from "@/components/documents/doc-type-badge";
 import { ErrorBanner } from "@/components/error-banner";
 import { FormField } from "@/components/form-field";
+import { BackLink, Page } from "@/components/page";
 import { PageSkeleton } from "@/components/page-skeleton";
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api";
 import { errorMessage } from "@/lib/form-errors";
 import { sectionErrors } from "@/lib/template-errors";
 import { templateDetailQuery, templateExportUrl, templatesKey } from "@/lib/templates";
-import { docTypeLabels } from "@/lib/trace";
 
 export const Route = createFileRoute("/_app/admin/templates/$templateId")({
   component: TemplateEditorRoute,
@@ -188,56 +189,47 @@ function TemplateEditor({ template }: { template: TemplateDetail }) {
     });
 
   return (
-    <div className="flex flex-col gap-6 px-10 pb-10">
-      <header className="sticky top-0 z-10 -mx-10 flex items-end gap-3 border-b border-border bg-background px-10 pt-7 pb-4">
-        <div className="flex flex-1 flex-col gap-1.5">
-          <Link
-            to="/admin/templates"
-            className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-          >
-            <ArrowLeft className="size-3" aria-hidden /> Templates
-          </Link>
-          <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em]">
-            <span className="rounded-[3px] border border-border-strong px-1.5 font-mono text-xs font-medium">
-              {docTypeLabels[template.docType]}
-            </span>
-            {template.name}
-            <span className="text-base font-normal text-muted-foreground">
-              v{template.version} · {readOnly ? "Published" : "Draft"}
-            </span>
-          </h1>
-        </div>
-        <Button variant="ghost" size="sm" asChild>
-          <a href={templateExportUrl(template.id)} download title="Export this version as a file">
-            Export
-          </a>
-        </Button>
-        {!readOnly && (
-          <>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={discard.isPending}
-              onClick={() => setDiscarding(true)}
-            >
-              Discard draft
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={save.isPending || !dirty}
-              title="Save draft (⌘S)"
-              onClick={() => save.mutate()}
-            >
-              {save.isPending ? "Saving…" : dirty ? "Save draft" : "Saved"}
-            </Button>
-            <Button size="sm" disabled={publish.isPending} onClick={() => publish.mutate()}>
-              Publish v{template.version}
-            </Button>
-          </>
-        )}
-      </header>
-
+    <Page
+      lead={
+        <>
+          <BackLink to="/admin/templates">Templates</BackLink>
+          <DocTypeBadge docType={template.docType} />
+        </>
+      }
+      title={template.name}
+      meta={`v${template.version} · ${readOnly ? "Published" : "Draft"}`}
+      actions={
+        <>
+          <Button variant="ghost" asChild>
+            <a href={templateExportUrl(template.id)} download title="Export this version as a file">
+              Export
+            </a>
+          </Button>
+          {!readOnly && (
+            <>
+              <Button
+                variant="ghost"
+                disabled={discard.isPending}
+                onClick={() => setDiscarding(true)}
+              >
+                Discard draft
+              </Button>
+              <Button
+                variant="outline"
+                disabled={save.isPending || !dirty}
+                title="Save draft (⌘S)"
+                onClick={() => save.mutate()}
+              >
+                {save.isPending ? "Saving…" : dirty ? "Save draft" : "Saved"}
+              </Button>
+              <Button disabled={publish.isPending} onClick={() => publish.mutate()}>
+                Publish v{template.version}
+              </Button>
+            </>
+          )}
+        </>
+      }
+    >
       {readOnly && (
         <p className="rounded-sm bg-secondary px-3 py-2 text-sm text-muted-foreground">
           Published versions can't change. Use “New version” or “Duplicate…” on the Templates page.
@@ -341,7 +333,7 @@ function TemplateEditor({ template }: { template: TemplateDetail }) {
         onConfirm={() => discard.mutate()}
         onClose={() => setDiscarding(false)}
       />
-    </div>
+    </Page>
   );
 }
 

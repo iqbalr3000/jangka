@@ -14,7 +14,7 @@ type UpdateSuggestionsProps = {
   onReview: (suggestions: InterviewState["suggestions"]) => void;
 };
 
-/** "This may change 2 sections" under the latest reply: review proposals or dismiss. */
+/** "This may change 2 sections" above the composer: review proposals or dismiss. */
 export function UpdateSuggestions({
   documentId,
   suggestions,
@@ -37,9 +37,9 @@ export function UpdateSuggestions({
   if (named.length === 0) return null;
 
   return (
-    <li
+    <section
       aria-label="Suggested updates"
-      className="flex flex-col gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2.5 text-[13px]"
+      className="flex max-h-56 flex-col gap-2 overflow-auto rounded-[10px] border border-border-strong bg-card px-4 py-3 text-[13px] shadow-float"
     >
       <span className="flex items-start gap-2">
         <Sparkles className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
@@ -56,11 +56,11 @@ export function UpdateSuggestions({
         ))}
       </ul>
       <span className="flex gap-2 pl-5.5">
-        <Button size="xs" onClick={() => onReview(named)}>
+        <Button size="sm" variant="outline" onClick={() => onReview(named)}>
           Review updates
         </Button>
         <Button
-          size="xs"
+          size="sm"
           variant="ghost"
           disabled={dismiss.isPending}
           onClick={() => dismiss.mutate()}
@@ -68,6 +68,6 @@ export function UpdateSuggestions({
           Dismiss
         </Button>
       </span>
-    </li>
+    </section>
   );
 }

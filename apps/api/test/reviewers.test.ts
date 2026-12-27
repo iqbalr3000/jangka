@@ -289,6 +289,7 @@ describe("my reviews", () => {
         myVerdict: null,
       }),
     ]);
+    expect(items[0]?.completeness).toHaveLength(12);
     expect(items[0]?.requestedAt).not.toBeNull();
 
     await verdict(rina, "changes_requested");

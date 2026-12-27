@@ -9,7 +9,7 @@ export function LlmBanner() {
   return (
     <div
       role="status"
-      className="mx-10 mt-6 flex items-center gap-3 rounded-sm border border-border bg-secondary px-3 py-2.5 text-[13px]"
+      className="flexitems-center gap-3 rounded-sm border border-border bg-secondary px-3 py-2.5 text-[13px]"
     >
       <span className="size-2 shrink-0 rounded-full bg-status-partial" aria-hidden />
       <span className="flex-1">Add an LLM provider to start drafting.</span>

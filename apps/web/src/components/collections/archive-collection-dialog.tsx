@@ -14,7 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { apiFetch } from "@/lib/api";
-import { collectionsKey } from "@/lib/collections";
+import { collectionsKey, ROOT_ID } from "@/lib/collections";
 import { errorMessage } from "@/lib/form-errors";
 
 type ArchiveCollectionDialogProps = {
@@ -22,7 +22,7 @@ type ArchiveCollectionDialogProps = {
   onClose: () => void;
 };
 
-/** Archives, then leaves the collection (to its parent, or home). */
+/** Archives, then leaves the collection (to its parent). */
 export function ArchiveCollectionDialog({ collection, onClose }: ArchiveCollectionDialogProps) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -33,9 +33,10 @@ export function ArchiveCollectionDialog({ collection, onClose }: ArchiveCollecti
     onSuccess: async (_, id) => {
       const parentId = collection?.id === id ? collection.parentId : null;
       onClose();
-      await (parentId
-        ? navigate({ to: "/c/$collectionId", params: { collectionId: parentId } })
-        : navigate({ to: "/" }));
+      await navigate({
+        to: "/c/$collectionId",
+        params: { collectionId: parentId ?? ROOT_ID },
+      });
       await queryClient.invalidateQueries({ queryKey: collectionsKey });
     },
   });

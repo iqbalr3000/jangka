@@ -1,10 +1,11 @@
 import { groupMemberList } from "@jangka/shared/access";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { AddMemberDialog } from "@/components/admin/add-member-dialog";
 import { ErrorBanner } from "@/components/error-banner";
 import { LoadingRows } from "@/components/loading-rows";
+import { BackLink, Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api";
 import { errorMessage } from "@/lib/form-errors";
@@ -37,30 +38,23 @@ function GroupMembersPage() {
   const error = members.error ?? remove.error;
 
   return (
-    <div className="flex flex-col gap-6 px-10 pt-7 pb-10">
-      <header className="flex items-end gap-3">
-        <div className="flex flex-1 flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">
-            <Link to="/admin/groups" className="hover:text-foreground">
-              Groups
-            </Link>
-          </span>
-          <h1 className="text-2xl font-semibold tracking-[-0.02em]">{data?.group.name ?? " "}</h1>
-          {data?.implicit && (
-            <p className="max-w-[620px] text-sm text-muted-foreground">
-              Every active user is a member of All Users automatically.
-            </p>
-          )}
-        </div>
-        {data && !data.implicit && (
+    <Page
+      lead={<BackLink to="/admin/groups">Groups</BackLink>}
+      title={data?.group.name ?? ""}
+      description={
+        data?.implicit ? "Every active user is a member of All Users automatically." : undefined
+      }
+      actions={
+        data &&
+        !data.implicit && (
           <AddMemberDialog
             groupId={groupId}
             groupName={data.group.name}
             memberIds={new Set(data.items.map((m) => m.id))}
           />
-        )}
-      </header>
-
+        )
+      }
+    >
       {error && <ErrorBanner>{errorMessage(error)}</ErrorBanner>}
 
       <section className="rounded-md border border-border bg-card" aria-label="Members">
@@ -93,6 +87,6 @@ function GroupMembersPage() {
           </div>
         ))}
       </section>
-    </div>
+    </Page>
   );
 }

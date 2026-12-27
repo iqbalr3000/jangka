@@ -12,7 +12,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
-import { AssistantPanel, type PanelTab, panelTabs } from "@/components/assistant/assistant-panel";
+import {
+  ActivityPanel,
+  type ActivityTab,
+  activityTabs,
+} from "@/components/assistant/activity-panel";
+import { AssistantDock } from "@/components/assistant/assistant-dock";
+import { Conversation } from "@/components/assistant/conversation";
+import { StartScreen, startPlaceholders } from "@/components/assistant/start-screen";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DocumentHeader, type SaveSummary } from "@/components/documents/document-header";
 import { DocumentSkeleton } from "@/components/documents/document-skeleton";
@@ -21,22 +28,17 @@ import { ExportToast } from "@/components/documents/export-toast";
 import { RequirementChipLayer } from "@/components/documents/requirement-chip-layer";
 import { SectionBlock } from "@/components/documents/section-block";
 import type { SaveState } from "@/components/documents/section-editor";
-import { SectionOutline } from "@/components/documents/section-outline";
+import { SectionRail } from "@/components/documents/section-rail";
+import { SourceChip } from "@/components/documents/source-chip";
 import { TemplateUpgradeBanner } from "@/components/documents/template-upgrade-banner";
 import { ErrorBanner } from "@/components/error-banner";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { LoadingRows } from "@/components/loading-rows";
 import { ApiError, apiFetch } from "@/lib/api";
 import { chatQuery } from "@/lib/assistant";
 import { NO_ANCHORS } from "@/lib/comment-anchors-extension";
+import { displayMessages } from "@/lib/conversation";
 import { applySavedSection, documentQuery, sectionAnchor } from "@/lib/documents";
+import { askAboutText, draftPlan, type Phase, railHeading, railRows } from "@/lib/drafting";
 import { createExport } from "@/lib/exports";
 import { errorMessage } from "@/lib/form-errors";
 import { isPlainKey } from "@/lib/keyboard";
@@ -45,7 +47,8 @@ import { usePersistentState } from "@/lib/persistent-state";
 import { chipIndex } from "@/lib/requirement-chips";
 import { commentsQuery } from "@/lib/review";
 import { traceQuery } from "@/lib/trace";
-import { type Assistant, useAssistant } from "@/lib/use-assistant";
+import { useAssistant } from "@/lib/use-assistant";
+import { useCurrentSection } from "@/lib/use-current-section";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_app/d/$documentId")({
@@ -89,11 +92,17 @@ function DocumentRoute() {
   return <DocumentWorkspace key={documentId} detail={detail.data} userId={me.user.id} />;
 }
 
-/** Below 1024 px one pane shows at a time. */
-const panes = ["document", "assistant", "outline"] as const;
-type Pane = (typeof panes)[number];
+/** "@Non-Functional Requirements make it measurable" → section + instruction. */
+function parseMention(message: string, sections: Section[]) {
+  const lower = message.toLowerCase();
+  const section = [...sections]
+    .sort((a, b) => b.title.length - a.title.length)
+    .find((s) => lower.startsWith(`@${s.title.toLowerCase()} `));
+  if (!section) return null;
 
-type DraftConfirm = { targets: string[]; sections?: string[]; message: string };
+  const instruction = message.slice(section.title.length + 2).trim();
+  return instruction ? { section, instruction } : null;
+}
 
 function DocumentWorkspace({ detail, userId }: { detail: DocumentDetail; userId: string }) {
   const queryClient = useQueryClient();
@@ -106,16 +115,23 @@ function DocumentWorkspace({ detail, userId }: { detail: DocumentDetail; userId:
   const [seeds, setSeeds] = useState<Record<string, DocNode>>({});
   const [accepted, setAccepted] = useState<Record<string, DocNode>>({});
   const [composer, setComposer] = useState("");
-  const [confirm, setConfirm] = useState<DraftConfirm | null>(null);
+  const [redrafting, setRedrafting] = useState<Section | null>(null);
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [problem, setProblem] = useState<{ title: string; message: string } | null>(null);
   const [exportJob, setExportJob] = useState<ExportJob | null>(null);
-  const [panel, setPanel] = usePersistentState("jangka.assistant", ["open", "closed"], "open");
-  const [panelTab, setPanelTab] = usePersistentState("jangka.panel-tab", panelTabs, "chat");
-  const [outline, setOutline] = usePersistentState("jangka.outline", ["open", "closed"], "open");
-  const [pane, setPane] = useState<Pane>("document");
-  const mainRef = useRef<HTMLElement>(null);
+  const [activity, setActivity] = usePersistentState(
+    "jangka.activity",
+    ["open", "closed"],
+    "closed",
+  );
+  const [tab, setTab] = usePersistentState("jangka.panel-tab", activityTabs, "chat");
+  const [rail, setRail] = usePersistentState("jangka.outline", ["open", "closed"], "open");
+  /** The document has been opened for writing: emptying it again doesn't bring the interview back. */
+  const [opened, setOpened] = useState(false);
+  /** The last reply that was already there or closed; undefined until the chat is loaded. */
+  const [seenReply, setSeenReply] = useState<string | null>();
+  const scroller = useRef<HTMLDivElement>(null);
   const [historyKey, setHistoryKey] = useState(detail.sections[0]?.key ?? "");
   const [commentsSection, setCommentsSection] = useState("");
   const [commentFocus, setCommentFocus] = useState<{ thread: string; at: number } | null>(null);
@@ -141,10 +157,10 @@ function DocumentWorkspace({ detail, userId }: { detail: DocumentDetail; userId:
   const chips = useMemo(() => chipIndex(trace.data), [trace.data]);
   const [traceFocus, setTraceFocus] = useState<{ code: string; at: number } | null>(null);
   const hasRequirements = (trace.data?.requirements.length ?? 0) > 0;
-  const canDraftFromSource = detail.source !== null && !("restricted" in detail.source);
+  const source = detail.source !== null && !("restricted" in detail.source) ? detail.source : null;
   const llmStatus = useQuery(llmStatusQuery);
-  const chat = useQuery(chatQuery(doc.id));
   const llmConfigured = llmStatus.data?.configured ?? false;
+  const chat = useQuery(chatQuery(doc.id));
 
   const onSaveState = useCallback((key: string, state: SaveState) => {
     states.current.set(key, state);
@@ -168,22 +184,49 @@ function DocumentWorkspace({ detail, userId }: { detail: DocumentDetail; userId:
   );
 
   const assistant = useAssistant(doc.id);
-  const { replaceSection, generations } = assistant;
+  const { replaceSection, generations, draft } = assistant;
   const running = assistant.running !== null;
   // Drafting reads the coverage the last chat turn is still assessing.
   const canGenerate = editable && llmConfigured && !running && !assistant.coverageUpdating;
 
-  const pendingDraft = new Set(
-    assistant.draft
-      ? assistant.draft.targets.filter((key) => !assistant.draft?.finished.includes(key))
-      : [],
-  );
-  const outlineLabels = Object.fromEntries(
-    [...pendingDraft].map((key) => [key, key === assistant.draft?.current ? "Drafting" : "Queued"]),
+  // Retired sections aren't the assistant's: no coverage, no @mentions, no drafts.
+  const templateSections = detail.sections.filter((s) => !s.retired);
+  const emptyKeys = detail.sections.filter((s) => s.completeness === "empty").map((s) => s.key);
+  const written = emptyKeys.length < detail.sections.length;
+  const untouched = editable && doc.status === "draft" && !opened && !draft && !written;
+  useEffect(() => {
+    if (written) setOpened(true);
+  }, [written]);
+
+  const phase: Phase = untouched && llmConfigured ? "interview" : "document";
+  const settling = untouched && (llmStatus.isPending || (llmConfigured && chat.isPending));
+  const bare = phase === "interview" || settling;
+
+  const interview = chat.data?.state ?? null;
+  const plan = draftPlan(detail.sections, interview);
+  const saved = chat.data?.messages ?? [];
+  const messages = displayMessages(saved, assistant);
+  const lastReply = messages.findLast((m) => m.role === "assistant");
+  const pendingDraft = new Set(draft?.targets.filter((key) => !draft.finished.includes(key)));
+  const showReply =
+    lastReply !== undefined &&
+    seenReply !== undefined &&
+    lastReply.id !== seenReply &&
+    !(activity === "open" && tab === "chat");
+
+  const chatLoaded = chat.data !== undefined;
+  const lastSavedReply = saved.findLast((m) => m.role === "assistant")?.id ?? null;
+  useEffect(() => {
+    if (chatLoaded) setSeenReply((seen) => (seen === undefined ? lastSavedReply : seen));
+  }, [chatLoaded, lastSavedReply]);
+
+  const current = useCurrentSection(
+    scroller,
+    detail.sections.map((s) => s.key),
+    phase === "document" && !settling,
   );
 
   const showSection = useCallback((key: string) => {
-    setPane("document");
     requestAnimationFrame(() =>
       document
         .getElementById(sectionAnchor(key))
@@ -191,36 +234,46 @@ function DocumentWorkspace({ detail, userId }: { detail: DocumentDetail; userId:
     );
   }, []);
 
+  const draftingKey = draft?.current;
+  useEffect(() => {
+    if (draftingKey) showSection(draftingKey);
+  }, [draftingKey, showSection]);
+
   /** `[` / `]`: the section above / below the one at the top of the view. */
   const stepSection = useCallback(
     (step: 1 | -1) => {
-      const top = mainRef.current?.getBoundingClientRect().top ?? 0;
+      const top = scroller.current?.getBoundingClientRect().top ?? 0;
       const offsets = detail.sections.map(
         (s) =>
           (document.getElementById(sectionAnchor(s.key))?.getBoundingClientRect().top ?? 0) - top,
       );
-      // A few px of slack: a section scrolled to the top sits at about 0.
-      const current = offsets.findLastIndex((offset) => offset <= 8);
+      // `scroll-mt-6` leaves a section that was scrolled to 24 px below the top.
+      const reached = offsets.findLastIndex((offset) => offset <= 32);
       // Back from the middle of a section goes to its start first.
-      const midway = current >= 0 && (offsets[current] ?? 0) < -8;
-      const target = step === -1 && midway ? current : current + step;
+      const midway = reached >= 0 && (offsets[reached] ?? 0) < 16;
+      const target = step === -1 && midway ? reached : reached + step;
       const section = detail.sections[Math.min(Math.max(target, 0), detail.sections.length - 1)];
       if (section) showSection(section.key);
     },
     [detail.sections, showSection],
   );
 
-  // Esc stops, ⌘. / ⌘\ toggle the assistant panel / outline, ⌘⇧E exports, [ ] move between sections.
+  const toggleActivity = useCallback(
+    () => setActivity(activity === "open" ? "closed" : "open"),
+    [activity, setActivity],
+  );
+
+  // Esc stops, ⌘. / ⌘\ toggle Activity / the section rail, ⌘⇧E exports, [ ] move between sections.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape" && running) assistant.stop();
       if (event.key === "." && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
-        setPanel(panel === "open" ? "closed" : "open");
+        toggleActivity();
       }
       if (event.key === "\\" && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
-        setOutline(outline === "open" ? "closed" : "open");
+        setRail(rail === "open" ? "closed" : "open");
       }
       if (isPlainKey(event, "[") || isPlainKey(event, "]")) {
         event.preventDefault();
@@ -233,23 +286,31 @@ function DocumentWorkspace({ detail, userId }: { detail: DocumentDetail; userId:
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [running, assistant.stop, panel, setPanel, outline, setOutline, stepSection]);
+  }, [running, assistant.stop, toggleActivity, rail, setRail, stepSection]);
 
-  function showPanel(tab?: PanelTab) {
-    if (tab) setPanelTab(tab);
-    setPanel("open");
-    setPane("assistant");
-  }
+  const showActivity = useCallback(
+    (next: ActivityTab) => {
+      setTab(next);
+      setActivity("open");
+    },
+    [setTab, setActivity],
+  );
+
+  const showComments = useCallback(
+    (sectionKey: string) => {
+      setCommentsSection(sectionKey);
+      showActivity("comments");
+    },
+    [showActivity],
+  );
 
   useEffect(() => {
     if (!linked.comments) return;
-    setCommentsSection(linked.comments);
+    setOpened(true);
     setCommentFocus(linked.thread ? { thread: linked.thread, at: Date.now() } : null);
-    setPanelTab("comments");
-    setPanel("open");
-    setPane("assistant");
+    showComments(linked.comments);
     void navigate({ search: {}, replace: true });
-  }, [linked.comments, linked.thread, navigate, setPanel, setPanelTab]);
+  }, [linked.comments, linked.thread, navigate, showComments]);
 
   // A highlighted quote opens its thread.
   useEffect(() => {
@@ -258,67 +319,34 @@ function DocumentWorkspace({ detail, userId }: { detail: DocumentDetail; userId:
       const thread = target?.closest<HTMLElement>(".comment-anchor[data-thread]")?.dataset.thread;
       const found = openThreads?.threads.find((t) => t.root.id === thread);
       if (!found) return;
-      setCommentsSection(found.root.sectionKey);
       setCommentFocus({ thread: found.root.id, at: Date.now() });
-      setPanelTab("comments");
-      setPanel("open");
-      setPane("assistant");
+      showComments(found.root.sectionKey);
     }
     document.addEventListener("click", click);
     return () => document.removeEventListener("click", click);
-  }, [openThreads, setPanel, setPanelTab]);
+  }, [openThreads, showComments]);
 
   const openTrace = useCallback(
     (code: string) => {
       setTraceFocus({ code, at: Date.now() });
-      setPanelTab("trace");
-      setPanel("open");
-      setPane("assistant");
+      showActivity("trace");
     },
-    [setPanelTab, setPanel],
+    [showActivity],
   );
 
-  function coverageOf(key: string) {
-    return chat.data?.state?.sections.find((s) => s.key === key)?.coverage ?? "missing";
+  function redraft(section: Section) {
+    assistant.draftSections({ mode: "replace", targets: [section.key] });
   }
 
-  const emptyKeys = detail.sections.filter((s) => s.completeness === "empty").map((s) => s.key);
-
-  function draftAll() {
-    const missing = detail.sections.filter(
-      (s) => s.required && emptyKeys.includes(s.key) && coverageOf(s.key) === "missing",
-    );
-    if (missing.length > 0) {
-      setConfirm({
-        targets: emptyKeys,
-        message: `${missing.length} required section${missing.length === 1 ? "" : "s"} lack information and will stay empty.`,
-      });
-    } else {
-      assistant.draftSections({ targets: emptyKeys });
-    }
-  }
-
-  function draftOne(section: Section) {
-    if (section.completeness === "empty") {
-      assistant.draftSections({ sections: [section.key], force: true, targets: [section.key] });
-    } else {
-      setConfirm({
-        targets: [section.key],
-        sections: [section.key],
-        message: `Redrafting replaces the current “${section.title}”. The current text stays in the history.`,
-      });
-    }
-  }
-
-  async function put(section: Section, content: DocNode, source: "human" | "llm") {
+  async function put(section: Section, content: DocNode, from: "human" | "llm") {
     setBusy(true);
     try {
-      const saved = await apiFetch(`/documents/${doc.id}/sections/${section.key}`, {
+      const result = await apiFetch(`/documents/${doc.id}/sections/${section.key}`, {
         method: "PUT",
-        body: { content, revision: section.revision, source },
+        body: { content, revision: section.revision, source: from },
         schema: sectionSchema,
       });
-      replaceSection(saved);
+      replaceSection(result);
       return true;
     } catch (error) {
       setProblem({ title: "Couldn't save the section", message: errorMessage(error) });
@@ -359,6 +387,16 @@ function DocumentWorkspace({ detail, userId }: { detail: DocumentDetail; userId:
     showSection(key);
   }
 
+  /** `@Section instruction` revises that section; there is nothing to revise in an empty one. */
+  function send(message: string) {
+    const mention = parseMention(message, templateSections);
+    if (mention && mention.section.completeness !== "empty") {
+      revise(mention.section.key, mention.instruction);
+    } else {
+      assistant.sendChat(message);
+    }
+  }
+
   function reviewUpdates(suggestions: InterviewState["suggestions"]) {
     const keys = new Set(suggestions.map((s) => s.key));
     setAccepted((a) => Object.fromEntries(Object.entries(a).filter(([key]) => !keys.has(key))));
@@ -367,9 +405,8 @@ function DocumentWorkspace({ detail, userId }: { detail: DocumentDetail; userId:
     if (first) showSection(first.key);
   }
 
-  function askAbout(section: Section) {
-    showPanel("chat");
-    setComposer(`About ${section.title}: `);
+  function askAbout(title: string) {
+    setComposer((typed) => askAboutText(typed, title));
     requestAnimationFrame(() => {
       const input = document.querySelector<HTMLTextAreaElement>(
         'textarea[aria-label="Message the assistant"]',
@@ -377,6 +414,12 @@ function DocumentWorkspace({ detail, userId }: { detail: DocumentDetail; userId:
       input?.focus();
       input?.setSelectionRange(input.value.length, input.value.length);
     });
+  }
+
+  function selectFromRail(key: string) {
+    if (phase === "document") return showSection(key);
+    const title = detail.sections.find((s) => s.key === key)?.title;
+    if (title) askAbout(title);
   }
 
   async function retryExport(job: ExportJob) {
@@ -393,27 +436,67 @@ function DocumentWorkspace({ detail, userId }: { detail: DocumentDetail; userId:
     }
   }
 
+  const draftFromSource = () =>
+    assistant.draftSections({
+      mode: "source",
+      targets: templateSections.filter((s) => s.completeness === "empty").map((s) => s.key),
+    });
+  const starting = phase === "interview" && messages.length === 0;
+  const dock = (
+    <AssistantDock
+      documentId={doc.id}
+      sections={templateSections}
+      assistant={assistant}
+      phase={phase}
+      state={interview}
+      plan={plan}
+      unchecked={
+        chatLoaded &&
+        interview === null &&
+        saved.some((m) => m.kind === "chat" && m.role === "assistant" && !m.interrupted)
+      }
+      announcement={
+        lastReply && !lastReply.streaming && lastReply.id !== seenReply ? lastReply.content : ""
+      }
+      isAdmin={me.user.isAdmin}
+      value={composer}
+      onChange={setComposer}
+      onSend={send}
+      onDraft={() => assistant.draftSections({ mode: "empty", targets: plan.ready })}
+      onDraftFromSource={source && !starting && emptyKeys.length > 0 ? draftFromSource : null}
+      onReviewUpdates={reviewUpdates}
+      start={
+        starting
+          ? { placeholder: startPlaceholders[doc.docType], hasSource: source !== null }
+          : undefined
+      }
+      reply={
+        phase === "document" && showReply
+          ? {
+              message: lastReply,
+              onOpenConversation: () => showActivity("chat"),
+              onDismiss: () => setSeenReply(lastReply.id),
+            }
+          : undefined
+      }
+    />
+  );
+
   return (
     <div className="flex h-full flex-col">
       <DocumentHeader
         detail={detail}
         userId={userId}
         save={save}
-        actions={
-          <DraftActions
-            assistant={assistant}
-            editable={editable}
-            llmConfigured={llmConfigured}
-            canDraftFromSource={canDraftFromSource}
-            emptyKeys={emptyKeys}
-            onDraftAll={draftAll}
-          />
+        bare={bare}
+        onWriteMyself={
+          phase === "interview" && !starting && !settling ? () => setOpened(true) : null
         }
+        drafting={draft !== null}
+        activityOpen={activity === "open"}
+        onToggleActivity={toggleActivity}
         onExport={() => setExporting(true)}
-        onShowComments={(key) => {
-          setCommentsSection(key);
-          showPanel("comments");
-        }}
+        onShowComments={showComments}
       />
       {approved ? (
         <div className="border-b border-border bg-secondary px-4 py-2 text-[13px] text-muted-foreground">
@@ -431,124 +514,153 @@ function DocumentWorkspace({ detail, userId }: { detail: DocumentDetail; userId:
       )}
       {editable && detail.templateUpgrade && (
         <TemplateUpgradeBanner
-          documentId={detail.document.id}
+          documentId={doc.id}
           version={detail.templateUpgrade.version}
           busy={running}
         />
       )}
-      <div role="tablist" className="flex gap-4 border-b border-border px-4 text-[13px] lg:hidden">
-        {panes.map((name) => (
-          <button
-            key={name}
-            type="button"
-            role="tab"
-            aria-selected={pane === name}
-            onClick={() => setPane(name)}
-            className={cn(
-              "-mb-px border-b-2 py-2 font-medium capitalize",
-              pane === name
-                ? "border-primary text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground",
+      <div className="relative flex min-h-0 flex-1">
+        <div className="@container min-w-0 flex-1">
+          <div className={cn("flex h-full flex-col", rail === "open" && "@3xl:flex-row")}>
+            <SectionRail
+              heading={railHeading(detail.sections, interview, phase, draft)}
+              rows={railRows(detail.sections, interview, phase, draft)}
+              phase={phase}
+              current={current}
+              updating={assistant.coverageUpdating}
+              column={rail === "open"}
+              onSelect={selectFromRail}
+            />
+            {settling ? (
+              <div className="mx-auto w-full max-w-158 flex-1 px-4 pt-24">
+                <LoadingRows />
+              </div>
+            ) : starting ? (
+              <div className="min-h-0 min-w-0 flex-1 overflow-auto">
+                <StartScreen
+                  docType={doc.docType}
+                  source={source}
+                  onDraftFromSource={draftFromSource}
+                  sourceIsPrimary={composer.trim() === ""}
+                  onWriteMyself={() => setOpened(true)}
+                >
+                  {dock}
+                </StartScreen>
+              </div>
+            ) : (
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
+                  {phase === "interview" ? (
+                    <div className="mx-auto w-full max-w-170 px-4 py-8">
+                      <Conversation
+                        messages={messages}
+                        referenceCount={assistant.referenceCount}
+                        size="comfortable"
+                      />
+                    </div>
+                  ) : (
+                    // Wider on the left: the block gutter sits in that padding. The space at the
+                    // end lets the last section reach the top.
+                    <article className="mx-auto flex max-w-[72ch] flex-col gap-10 px-6 pt-8 pb-[40vh] sm:pl-11">
+                      <div className="flex flex-col items-start gap-3">
+                        <h1 className="text-[32px] leading-tight font-semibold tracking-[-0.02em] break-words">
+                          {doc.title}
+                        </h1>
+                        {detail.source && <SourceChip source={detail.source} />}
+                      </div>
+                      {detail.sections.map((section) => {
+                        const { key } = section;
+                        const locked =
+                          pendingDraft.has(key) || assistant.proposals[key] !== undefined;
+                        const coverage = interview?.sections.find((s) => s.key === key)?.coverage;
+                        return (
+                          <SectionBlock
+                            key={`${key}:${generations[key] ?? 0}`}
+                            chips={chips}
+                            documentId={doc.id}
+                            section={section}
+                            editable={editable && !locked}
+                            canGenerate={canGenerate}
+                            draftable={coverage === "covered" || coverage === "partial"}
+                            queued={pendingDraft.has(key) && draft?.current !== key}
+                            streaming={assistant.streaming[key]}
+                            proposal={assistant.proposals[key]}
+                            accepted={accepted[key] !== undefined}
+                            busy={busy}
+                            seed={seeds[key]}
+                            onSaved={onSaved}
+                            onSaveState={onSaveState}
+                            onRevise={(instruction) => revise(key, instruction)}
+                            onDraft={() =>
+                              section.completeness === "empty"
+                                ? assistant.draftSections({ mode: "empty", targets: [key] })
+                                : setRedrafting(section)
+                            }
+                            onDraftAgain={() => redraft(section)}
+                            onAccept={() => void accept(section)}
+                            onDiscard={() => assistant.clearProposal(key)}
+                            onEdit={() => editBeforeAccepting(section)}
+                            onUndo={() => void undo(section)}
+                            onAsk={() => askAbout(section.title)}
+                            openComments={openComments[key] ?? 0}
+                            onComments={() => showComments(key)}
+                            anchors={anchors.get(key) ?? NO_ANCHORS}
+                            onCommentOnText={(anchor) => {
+                              setPendingAnchor({ sectionKey: key, anchor });
+                              showComments(key);
+                            }}
+                            onHistory={() => {
+                              setHistoryKey(key);
+                              showActivity("history");
+                            }}
+                          />
+                        );
+                      })}
+                    </article>
+                  )}
+                </div>
+                {editable && llmConfigured && (
+                  <div className="mx-auto flex w-full max-w-170 shrink-0 flex-col gap-2 px-3 pt-1 pb-3">
+                    {dock}
+                  </div>
+                )}
+                {editable && llmStatus.data && !llmConfigured && (
+                  <p className="border-t border-border px-4 py-2.5 text-center text-[13px] text-muted-foreground">
+                    No LLM provider is configured, so the assistant is off.{" "}
+                    {me.user.isAdmin && (
+                      <Link to="/admin/llm" className="text-primary hover:underline">
+                        Set one up
+                      </Link>
+                    )}
+                  </p>
+                )}
+              </div>
             )}
-          >
-            {name}
-          </button>
-        ))}
-      </div>
-      <div className="flex min-h-0 flex-1">
-        <SectionOutline
-          sections={detail.sections}
-          labels={outlineLabels}
-          onSelect={showSection}
-          className={cn(
-            pane === "outline" ? "flex w-full" : "hidden",
-            outline === "open" ? "lg:flex" : "lg:hidden",
-          )}
-        />
-        <main
-          ref={mainRef}
-          className={cn("min-w-0 flex-1 overflow-auto", pane !== "document" && "hidden lg:block")}
-        >
-          {/* Wider on the left: the block gutter sits in that padding. */}
-          <article className="mx-auto flex max-w-[72ch] flex-col gap-10 px-6 py-10 sm:pl-11">
-            <h1 className="text-[32px] leading-tight font-semibold tracking-[-0.02em]">
-              {doc.title}
-            </h1>
-            {detail.sections.map((section) => {
-              const locked =
-                pendingDraft.has(section.key) || assistant.proposals[section.key] !== undefined;
-              return (
-                <SectionBlock
-                  key={`${section.key}:${generations[section.key] ?? 0}`}
-                  chips={chips}
-                  documentId={doc.id}
-                  section={section}
-                  editable={editable && !locked}
-                  canGenerate={canGenerate}
-                  queued={pendingDraft.has(section.key) && assistant.draft?.current !== section.key}
-                  streaming={assistant.streaming[section.key]}
-                  proposal={assistant.proposals[section.key]}
-                  accepted={accepted[section.key] !== undefined}
-                  busy={busy}
-                  seed={seeds[section.key]}
-                  onSaved={onSaved}
-                  onSaveState={onSaveState}
-                  onRevise={(instruction) => revise(section.key, instruction)}
-                  onDraft={() => draftOne(section)}
-                  onAccept={() => void accept(section)}
-                  onDiscard={() => assistant.clearProposal(section.key)}
-                  onEdit={() => editBeforeAccepting(section)}
-                  onUndo={() => void undo(section)}
-                  onAsk={() => askAbout(section)}
-                  openComments={openComments[section.key] ?? 0}
-                  onComments={() => {
-                    setCommentsSection(section.key);
-                    showPanel("comments");
-                  }}
-                  anchors={anchors.get(section.key) ?? NO_ANCHORS}
-                  onCommentOnText={(anchor) => {
-                    setPendingAnchor({ sectionKey: section.key, anchor });
-                    setCommentsSection(section.key);
-                    showPanel("comments");
-                  }}
-                  onHistory={() => {
-                    setHistoryKey(section.key);
-                    showPanel("history");
-                  }}
-                />
-              );
-            })}
-          </article>
-        </main>
+          </div>
+        </div>
         <RequirementChipLayer chips={chips} onOpen={openTrace} />
-        <AssistantPanel
-          traceFocus={traceFocus}
-          documentId={doc.id}
-          documentTitle={doc.title}
-          tab={panelTab}
-          onTabChange={setPanelTab}
-          historyKey={historyKey}
-          onHistoryKeyChange={setHistoryKey}
-          onRestored={replaceSection}
-          commentsKey={commentsSection}
-          onCommentsKeyChange={setCommentsSection}
-          commentFocus={commentFocus}
-          pendingAnchor={pendingAnchor}
-          onPendingAnchorChange={setPendingAnchor}
-          sections={detail.sections}
-          assistant={assistant}
-          editable={editable}
-          llmConfigured={llmConfigured}
-          isAdmin={me.user.isAdmin}
-          composer={composer}
-          onComposerChange={setComposer}
-          onRevise={revise}
-          onReviewUpdates={reviewUpdates}
-          className={cn(
-            pane === "assistant" ? "flex w-full" : "hidden",
-            panel === "open" ? "lg:flex" : "lg:hidden",
-          )}
-        />
+        {activity === "open" && !bare && (
+          <ActivityPanel
+            documentId={doc.id}
+            documentTitle={doc.title}
+            tab={tab}
+            onTabChange={setTab}
+            onClose={() => setActivity("closed")}
+            historyKey={historyKey}
+            onHistoryKeyChange={setHistoryKey}
+            onRestored={replaceSection}
+            commentsKey={commentsSection}
+            onCommentsKeyChange={setCommentsSection}
+            commentFocus={commentFocus}
+            pendingAnchor={pendingAnchor}
+            onPendingAnchorChange={setPendingAnchor}
+            traceFocus={traceFocus}
+            sections={detail.sections}
+            messages={messages}
+            referenceCount={assistant.referenceCount}
+            editable={editable}
+          />
+        )}
       </div>
 
       <ExportDialog
@@ -574,103 +686,17 @@ function DocumentWorkspace({ detail, userId }: { detail: DocumentDetail; userId:
         description={problem?.message}
         onClose={() => setProblem(null)}
       />
-
-      <Dialog open={confirm !== null} onOpenChange={(open) => !open && setConfirm(null)}>
-        <DialogContent className="sm:max-w-[440px]">
-          <DialogHeader>
-            <DialogTitle>{confirm?.sections ? "Redraft section?" : "Draft anyway?"}</DialogTitle>
-            <DialogDescription>{confirm?.message}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setConfirm(null)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={() => {
-                if (confirm) {
-                  assistant.draftSections({
-                    sections: confirm.sections,
-                    force: true,
-                    targets: confirm.targets,
-                  });
-                }
-                setConfirm(null);
-              }}
-            >
-              {confirm?.sections ? "Redraft" : "Draft anyway"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={redrafting !== null}
+        title="Redraft section?"
+        description={`Redrafting replaces the current “${redrafting?.title ?? ""}”. The current text stays in the history.`}
+        confirmLabel="Redraft"
+        onConfirm={() => {
+          if (redrafting) redraft(redrafting);
+          setRedrafting(null);
+        }}
+        onClose={() => setRedrafting(null)}
+      />
     </div>
-  );
-}
-
-function DraftActions({
-  assistant,
-  editable,
-  llmConfigured,
-  canDraftFromSource,
-  emptyKeys,
-  onDraftAll,
-}: {
-  assistant: Assistant;
-  editable: boolean;
-  llmConfigured: boolean;
-  canDraftFromSource: boolean;
-  emptyKeys: string[];
-  onDraftAll: () => void;
-}) {
-  const { draft } = assistant;
-  if (assistant.running !== null) {
-    return (
-      <span className="flex items-center gap-2 text-[13px]">
-        {draft && (
-          <span className="text-muted-foreground">
-            Drafting {Math.min(draft.finished.length + 1, draft.targets.length)} of{" "}
-            {draft.targets.length} section{draft.targets.length === 1 ? "" : "s"}…
-          </span>
-        )}
-        <Button size="sm" variant="outline" onClick={assistant.stop}>
-          ■ Stop
-        </Button>
-      </span>
-    );
-  }
-  if (!editable) return null;
-
-  const blocked = !llmConfigured
-    ? "Add an LLM provider to start drafting"
-    : assistant.coverageUpdating
-      ? "Updating coverage…"
-      : null;
-  const disabled = blocked !== null || emptyKeys.length === 0;
-  return (
-    <span className="flex items-center gap-2">
-      {canDraftFromSource && (
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={disabled}
-          title={blocked ?? "Assess the source document, then draft every empty section"}
-          onClick={() => assistant.draftSections({ fromSource: true, targets: emptyKeys })}
-        >
-          Draft from source
-        </Button>
-      )}
-      <Button
-        size="sm"
-        onClick={onDraftAll}
-        disabled={disabled}
-        title={
-          blocked ??
-          (emptyKeys.length === 0
-            ? "Every section has content; redraft sections one at a time"
-            : undefined)
-        }
-      >
-        Draft all
-      </Button>
-    </span>
   );
 }

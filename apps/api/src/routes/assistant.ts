@@ -75,11 +75,20 @@ async function relay(
     } else if (event.type === "done") {
       return { text, usage: event.usage, error: null };
     } else {
-      return { text, usage: { inputTokens: 0, outputTokens: 0 }, error: event.error };
+      const usage = event.usage ?? { inputTokens: 0, outputTokens: 0 };
+      return { text, usage, error: event.error };
     }
   }
   return { text, usage: { inputTokens: 0, outputTokens: 0 }, error: null };
 }
+
+const UNCHECKED = { completeness: "partial" as const, note: "" };
+
+const llmOptions = ({ provider, model, contextWindow }: ResolvedLlm) => ({
+  provider,
+  model,
+  contextWindow,
+});
 
 export function assistantRoutes({
   db,
@@ -134,6 +143,24 @@ export function assistantRoutes({
       },
       signal,
     );
+  }
+
+  async function finishDraft(
+    text: string,
+    owner: Owner,
+    section: TemplateSection,
+    signal: AbortSignal,
+  ) {
+    const content = await withRenderedDiagrams(fromMarkdown(text), owner, section, signal);
+    const meter = usageMeter();
+    const check = await checkSection(
+      { ...llmOptions(owner.resolved), onUsage: meter.onUsage },
+      { section, markdown: text },
+      signal,
+    ).catch(() => UNCHECKED);
+    await track(owner, "check", meter.total);
+
+    return { content, check };
   }
 
   async function prepare(c: Context<AppEnv>, documentId: string) {
@@ -271,7 +298,7 @@ export function assistantRoutes({
         await send({ type: "message_start", messageId });
         const { context } = await documentContext(db, doc, data);
         const transcript = transcriptOf(await threadMessages(db, doc.id));
-        const common = { provider: resolved.provider, model: resolved.model };
+        const common = llmOptions(resolved);
 
         // Other documents only from what this user can view; the source is already in context.
         const related = await retrieveSections(db, data, {
@@ -321,7 +348,11 @@ export function assistantRoutes({
         } catch (error) {
           // Coverage is advisory: the reply is already saved, so a failed assessment isn't fatal.
           if (error instanceof LLMError) {
-            logger.warn({ providerKind: resolved.kind }, "coverage assessment failed");
+            logger.warn(
+              { providerKind: resolved.kind, reason: error.code },
+              "coverage assessment failed",
+            );
+            await send({ type: "coverage_failed", message: error.message });
           } else {
             throw error;
           }
@@ -334,7 +365,8 @@ export function assistantRoutes({
     .post("/:id/draft", zValidate("param", idParam), zValidate("json", draftRequest), async (c) => {
       const { auth, doc, resolved, data } = await prepare(c, c.req.valid("param").id);
       requireNotApproved(doc);
-      const { sections: requested, force, fromSource } = c.req.valid("json");
+      const { sections: requested, onlyEmpty, force, fromSource } = c.req.valid("json");
+      const replaces = requested !== undefined && !onlyEmpty;
       if (fromSource && !(await sourceContext(db, doc, data))) {
         throw new AppError("invalid_source", 409, "This document has no source you can view");
       }
@@ -344,7 +376,6 @@ export function assistantRoutes({
       for (const key of requested ?? []) {
         if (!known.has(key)) throw new AppError("not_found", 404, `Unknown section: ${key}`);
       }
-      // Draft all touches only empty sections; explicit requests may overwrite.
       const targets =
         requested ?? current.filter((s) => s.completeness === "empty").map((s) => s.key);
       const state = await loadState(db, doc.id);
@@ -379,10 +410,12 @@ export function assistantRoutes({
         const messageId = uuidv7();
         await send({ type: "message_start", messageId });
         const transcript = transcriptOf(await threadMessages(db, doc.id));
-        const common = { provider: resolved.provider, model: resolved.model };
+        const common = llmOptions(resolved);
         const usage = { inputTokens: 0, outputTokens: 0 };
         const drafted: string[] = [];
         const skipped: string[] = [];
+        const kept: string[] = [];
+        const unwritten: string[] = [];
         let stopped = false;
         const owner = { userId: auth.user.id, documentId: doc.id, resolved };
 
@@ -417,6 +450,12 @@ export function assistantRoutes({
             continue;
           }
           const before = await sectionByKey(db, doc, key);
+          // Checked at its turn: someone may have written it while earlier sections were drafted.
+          if (!replaces && before.completeness !== "empty") {
+            kept.push(section.title);
+            await send({ type: "section_kept", section: before });
+            continue;
+          }
           await send({ type: "section_start", key });
           // Context is reloaded per section so later sections see earlier drafts.
           const { context } = await documentContext(db, doc, data);
@@ -431,26 +470,22 @@ export function assistantRoutes({
           usage.inputTokens += result.usage.inputTokens;
           usage.outputTokens += result.usage.outputTokens;
           await track(owner, "draft", result.usage);
-          if (result.error) {
+          const cutOff = result.error?.code === "truncated";
+          if (cutOff && result.text.trim() === "") {
+            unwritten.push(section.title);
+            await send({ type: "section_skipped", key, reason: "cut_off" });
+            continue;
+          }
+          if (result.error && !cutOff) {
             // The section in progress is discarded; finished ones stay.
             await send(providerError(resolved, result.error, logger));
             stopped = true;
             break;
           }
 
-          const content = await withRenderedDiagrams(
-            fromMarkdown(result.text),
-            owner,
-            section,
-            signal,
-          );
-          const checkMeter = usageMeter();
-          const check = await checkSection(
-            { ...common, onUsage: checkMeter.onUsage },
-            { section, markdown: result.text },
-            signal,
-          ).catch(() => ({ completeness: "partial" as const, note: "" }));
-          await track(owner, "check", checkMeter.total);
+          const { content, check } = cutOff
+            ? { content: fromMarkdown(result.text), check: UNCHECKED }
+            : await finishDraft(result.text, owner, section, signal);
           if (signal.aborted) {
             stopped = true;
             break;
@@ -463,6 +498,8 @@ export function assistantRoutes({
               userId: auth.user.id,
               source: "llm",
               completeness: check.completeness,
+              completenessNote: check.note,
+              cutOff,
             });
           } catch (error) {
             // Approved by someone else mid-run: keep what's drafted, stop, and say so.
@@ -482,6 +519,10 @@ export function assistantRoutes({
         const summary = [
           drafted.length ? `Drafted ${drafted.join(", ")}.` : "Nothing was drafted.",
           skipped.length ? `Skipped (not enough information yet): ${skipped.join(", ")}.` : "",
+          kept.length ? `Kept what was written: ${kept.join(", ")}.` : "",
+          unwritten.length
+            ? `Not written (the model stopped before any text): ${unwritten.join(", ")}.`
+            : "",
         ]
           .filter(Boolean)
           .join(" ");
@@ -535,7 +576,7 @@ export function assistantRoutes({
           const owner = { userId: auth.user.id, documentId: doc.id, resolved };
           const result = await relay(
             reviseSection(
-              { provider: resolved.provider, model: resolved.model },
+              llmOptions(resolved),
               { doc: context, section, current, instruction },
               signal,
             ),
@@ -609,7 +650,7 @@ export function assistantRoutes({
           await send({ type: "message_start", messageId });
           const { context } = await documentContext(db, doc, data);
           const transcript = transcriptOf(await threadMessages(db, doc.id));
-          const common = { provider: resolved.provider, model: resolved.model };
+          const common = llmOptions(resolved);
           const usage = { inputTokens: 0, outputTokens: 0 };
           const owner = { userId: auth.user.id, documentId: doc.id, resolved };
 
@@ -676,6 +717,34 @@ export function assistantRoutes({
         });
       },
     )
+    .post("/:id/coverage", zValidate("param", idParam), async (c) => {
+      const { auth, doc, resolved, data } = await prepare(c, c.req.valid("param").id);
+      const { context } = await documentContext(db, doc, data);
+      const messages = await threadMessages(db, doc.id);
+      const transcript = transcriptOf(messages);
+      const meter = usageMeter();
+      try {
+        const state = await callProvider(logger, resolved.kind, () =>
+          assessCoverage(
+            { ...llmOptions(resolved), onUsage: meter.onUsage },
+            { doc: context, transcript, suggest: true },
+            c.req.raw.signal,
+          ),
+        );
+        // A newer turn reassesses; this one must not overwrite it.
+        if ((await threadMessages(db, doc.id)).at(-1)?.id === messages.at(-1)?.id) {
+          await saveState(db, doc.id, state);
+        }
+        await audit(c, { action: "assistant.coverage", targetType: "document", targetId: doc.id });
+        return c.json(state);
+      } finally {
+        await track(
+          { userId: auth.user.id, documentId: doc.id, resolved },
+          "coverage",
+          meter.total,
+        );
+      }
+    })
     .delete("/:id/chat/suggestions", zValidate("param", idParam), async (c) => {
       const auth = requireAuth(c);
       const data = await loadAccess(db, {

@@ -1,12 +1,11 @@
 import type { DocumentSummary } from "@jangka/shared/document";
-import type { ReviewerView, ReviewVerdict } from "@jangka/shared/review";
+import type { ReviewerView } from "@jangka/shared/review";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CircleAlert, UserPlus, X } from "lucide-react";
 import { Popover } from "radix-ui";
 import { useState } from "react";
 import { z } from "zod";
 import { ErrorBanner } from "@/components/error-banner";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api";
 import { errorMessage } from "@/lib/form-errors";
@@ -51,14 +50,8 @@ function Avatar({ reviewer }: { reviewer: ReviewerView }) {
   );
 }
 
-/** Header avatars of the document's reviewers; editors manage them, reviewers give verdicts. */
-export function ReviewersControl({
-  document,
-  userId,
-}: {
-  document: DocumentSummary;
-  userId: string;
-}) {
+/** Avatars of the document's reviewers; editors manage them. */
+export function ReviewersControl({ document }: { document: DocumentSummary }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -73,60 +66,26 @@ export function ReviewersControl({
   const assigned = new Set(reviewers.map((r) => r.user.id));
   const addable = (candidates.data?.items ?? []).filter((u) => !assigned.has(u.id));
 
-  const refresh = async () => {
-    await queryClient.invalidateQueries({ queryKey: reviewersQuery(document.id).queryKey });
-    await queryClient.invalidateQueries({ queryKey: myReviewsKey });
-  };
   const change = useMutation({
     mutationFn: ({ userId, method }: { userId: string; method: "PUT" | "DELETE" }) =>
       apiFetch(`/documents/${document.id}/reviewers/${userId}`, {
         method,
         schema: z.undefined(),
       }),
-    onSuccess: refresh,
-  });
-  const decide = useMutation({
-    mutationFn: (verdict: ReviewVerdict) =>
-      apiFetch(`/documents/${document.id}/review`, {
-        method: "POST",
-        body: { verdict },
-        schema: z.undefined(),
-      }),
-    onSuccess: refresh,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: reviewersQuery(document.id).queryKey });
+      await queryClient.invalidateQueries({ queryKey: myReviewsKey });
+    },
   });
 
   if (!list.data || (reviewers.length === 0 && !canManage)) return null;
-  const mine = reviewers.find((r) => r.user.id === userId);
-  const reviewing = mine !== undefined && document.status === "in_review";
   const shown = reviewers.slice(0, MAX_AVATARS);
   const summary = reviewers.length
     ? `Reviewers: ${reviewers.map((r) => `${r.user.name} (${reviewerState(r)})`).join(", ")}`
     : "Add reviewers";
 
   return (
-    <div className="flex shrink-0 items-center gap-2">
-      {reviewing && (
-        <span className="flex items-center gap-1">
-          <Button
-            size="xs"
-            variant={mine?.verdict === "approved" ? "default" : "outline"}
-            aria-pressed={mine?.verdict === "approved"}
-            disabled={decide.isPending}
-            onClick={() => decide.mutate("approved")}
-          >
-            Approve
-          </Button>
-          <Button
-            size="xs"
-            variant={mine?.verdict === "changes_requested" ? "default" : "outline"}
-            aria-pressed={mine?.verdict === "changes_requested"}
-            disabled={decide.isPending}
-            onClick={() => decide.mutate("changes_requested")}
-          >
-            Request changes
-          </Button>
-        </span>
-      )}
+    <div className="flex shrink-0 items-center">
       <Popover.Root
         open={open}
         onOpenChange={(next) => {
@@ -144,8 +103,8 @@ export function ReviewersControl({
         >
           {reviewers.length === 0 ? (
             <span className="flex items-center gap-1 text-[13px] text-muted-foreground">
-              <UserPlus className="size-3.5" aria-hidden />
-              Reviewers
+              <UserPlus className="size-4" aria-hidden />
+              <span className="hidden @5xl:inline">Reviewers</span>
             </span>
           ) : (
             <span className="flex -space-x-1.5">
@@ -169,7 +128,6 @@ export function ReviewersControl({
             className="z-50 flex w-[320px] max-w-[calc(100vw-32px)] flex-col gap-2 rounded-md border bg-popover p-3 text-[13px] text-popover-foreground shadow-float"
           >
             <span className="font-semibold">Reviewers</span>
-            {decide.error && <ErrorBanner>{errorMessage(decide.error)}</ErrorBanner>}
             {change.error && <ErrorBanner>{errorMessage(change.error)}</ErrorBanner>}
             {reviewers.length === 0 ? (
               <p className="text-muted-foreground">

@@ -17,6 +17,8 @@ import { zValidate } from "../lib/validate";
 import {
   assertProviderInput,
   callProvider,
+  checkModel,
+  clearDefault,
   defaultProvider,
   type ProviderRow,
   providerView,
@@ -70,11 +72,13 @@ export function adminLlmRoutes({ db, config, llm, logger }: RouteDeps) {
       const input = c.req.valid("json");
       assertProviderInput(input, config.enableFakeLlm);
       const { models } = await testProvider(llm, logger, input);
-      if (input.defaultModel && !models.some((m) => m.id === input.defaultModel)) {
+      const defaultModel = models.find((m) => m.id === input.defaultModel);
+      if (input.defaultModel && !defaultModel) {
         throw new AppError("validation_failed", 400, "That model isn't offered by this provider", [
           { path: ["defaultModel"], message: "Pick a model from the list" },
         ]);
       }
+      if (defaultModel) await checkModel(llm, logger, input, defaultModel.id);
 
       const row = await db.transaction(async (tx) => {
         const [created] = await tx
@@ -89,7 +93,13 @@ export function adminLlmRoutes({ db, config, llm, logger }: RouteDeps) {
           })
           .returning();
         if (!created) throw new Error("provider not created");
-        if (input.defaultModel) await setDefault(tx, created.id, input.defaultModel);
+        if (defaultModel) {
+          await setDefault(tx, {
+            providerId: created.id,
+            model: defaultModel.id,
+            contextWindow: defaultModel.contextWindow ?? null,
+          });
+        }
         return created;
       });
 
@@ -151,7 +161,7 @@ export function adminLlmRoutes({ db, config, llm, logger }: RouteDeps) {
             .returning();
           if (!saved) throw new AppError("not_found", 404, "Provider not found");
           const { providerId } = await defaultProvider(tx);
-          if (!saved.enabled && providerId === id) await setDefault(tx, null, null);
+          if (!saved.enabled && providerId === id) await clearDefault(tx);
           return saved;
         });
 
@@ -170,7 +180,7 @@ export function adminLlmRoutes({ db, config, llm, logger }: RouteDeps) {
       await findProvider(id);
       await db.transaction(async (tx) => {
         const { providerId } = await defaultProvider(tx);
-        if (providerId === id) await setDefault(tx, null, null);
+        if (providerId === id) await clearDefault(tx);
         await tx.delete(llmProviders).where(eq(llmProviders.id, id));
       });
       await audit(c, { action: "llm_provider.delete", targetType: "llm_provider", targetId: id });
@@ -225,8 +235,15 @@ export function adminLlmRoutes({ db, config, llm, logger }: RouteDeps) {
             "Enable the provider before making it the default",
           );
         }
+
+        const provider = storedConfig(row, config.masterKey);
+        await checkModel(llm, logger, provider, input.model);
+        const models = await callProvider(logger, row.kind, () => llm(provider).listModels());
+        const contextWindow = models.find((m) => m.id === input.model)?.contextWindow ?? null;
+        await setDefault(db, { ...input, contextWindow });
+      } else {
+        await clearDefault(db);
       }
-      await setDefault(db, input.providerId, input.model);
       await audit(c, {
         action: "settings.llm_default",
         targetType: "settings",

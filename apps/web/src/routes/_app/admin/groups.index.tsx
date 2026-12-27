@@ -7,6 +7,7 @@ import { z } from "zod";
 import { GroupNameDialog, type GroupNameTarget } from "@/components/admin/group-name-dialog";
 import { ErrorBanner } from "@/components/error-banner";
 import { LoadingRows } from "@/components/loading-rows";
+import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -54,24 +55,17 @@ function GroupsPage() {
   });
 
   return (
-    <div className="flex flex-col gap-6 px-10 pt-7 pb-10">
-      <header className="flex items-end gap-3">
-        <div className="flex flex-1 flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">Admin</span>
-          <h1 className="text-2xl font-semibold tracking-[-0.02em]">Groups</h1>
-          <p className="max-w-[620px] text-sm text-muted-foreground">
-            Access is granted to groups, never to individual people. Everyone is in All Users;
-            Administrators can manage everything.
-          </p>
-        </div>
-        <Button size="sm" onClick={() => setNameTarget({ kind: "create" })}>
-          New group
-        </Button>
-      </header>
-
+    <Page
+      title="Groups"
+      description="Access is granted to groups, never to individual people. Everyone is in All Users; Administrators can manage everything."
+      actions={<Button onClick={() => setNameTarget({ kind: "create" })}>New group</Button>}
+    >
       {groups.error && <ErrorBanner>{errorMessage(groups.error)}</ErrorBanner>}
 
-      <section className="rounded-md border border-border bg-card" aria-label="Groups">
+      <section
+        className="overflow-x-auto rounded-md border border-border bg-card *:min-w-130"
+        aria-label="Groups"
+      >
         <div className={cn(columns, headerClass, "border-b border-border px-4 py-2.5")}>
           <span>NAME</span>
           <span>MEMBERS</span>
@@ -149,6 +143,6 @@ function GroupsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </Page>
   );
 }

@@ -1,14 +1,7 @@
-import {
-  auditLogs,
-  chatMessages,
-  collections,
-  groups,
-  interviewStates,
-  sectionVersions,
-} from "@jangka/db";
+import { auditLogs, chatMessages, groups, interviewStates, sectionVersions } from "@jangka/db";
 import { truncateAll } from "@jangka/db/testing";
 import { createProvider, fakeResponses } from "@jangka/llm";
-import { SECRET_KEY, type Stub, startStub } from "@jangka/llm/testing";
+import { openAIStub, SECRET_KEY, type Stub, startStub } from "@jangka/llm/testing";
 import { collectionSummary } from "@jangka/shared/access";
 import { type AssistantEvent, assistantEvent, chatThread } from "@jangka/shared/assistant";
 import { type DocNode, documentDetail, documentSummary, section } from "@jangka/shared/document";
@@ -17,6 +10,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { RateLimiter } from "../src/lib/rate-limit";
+import { saveState } from "../src/services/assistant";
 import {
   buildApp,
   call,
@@ -75,10 +69,8 @@ async function useFake() {
   expect(res.status).toBe(201);
 }
 
-async function useStubOpenAI() {
-  stub.handle(() => ({
-    json: { object: "list", data: [{ id: "gpt-x", object: "model", created: 1, owned_by: "x" }] },
-  }));
+async function useStubOpenAI(model: { context_length?: number } = {}) {
+  stub.handle(openAIStub([{ id: "gpt-x", ...model }]));
   const res = await call(app, "POST", "/admin/llm-providers", {
     cookie: adminCookie,
     body: { kind: "openai", label: "OpenAI", apiKey: SECRET_KEY, defaultModel: "gpt-x" },
@@ -147,6 +139,32 @@ async function sectionsNow() {
   return documentDetail.parse(await res.json()).sections;
 }
 
+/** Moves the document where everyone may view it, and signs a plain member in. */
+async function viewer(): Promise<string> {
+  const platformRes = await call(app, "POST", "/collections", {
+    cookie: adminCookie,
+    body: { name: "Platform", parentId: null },
+  });
+  const platform = collectionSummary.parse(await platformRes.json()).id;
+  const moved = await call(app, "POST", `/documents/${docId}/move`, {
+    cookie: adminCookie,
+    body: { collectionId: platform },
+  });
+  expect(moved.status).toBe(200);
+  const [allUsers] = await db.select().from(groups).where(eq(groups.systemKey, "all_users"));
+  await call(app, "PUT", "/admin/permissions", {
+    cookie: adminCookie,
+    body: { changes: [{ collectionId: platform, groupId: allUsers?.id, level: "view" }] },
+  });
+  await createUser(db, { name: "Rina", email: "rina@acme.co", password: "rina-password-123" });
+  return login(app, "rina@acme.co", "rina-password-123");
+}
+
+const written = (text: string): DocNode => ({
+  type: "doc",
+  content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+});
+
 const coverageWith = (missing: string[]) => ({
   coverage: Object.fromEntries(KEYS.map((k) => [k, missing.includes(k) ? "missing" : "covered"])),
   notes: Object.fromEntries(KEYS.map((k) => [k, ""])),
@@ -190,25 +208,7 @@ describe("chat", () => {
 
   it("lets viewers read the thread but not post", async () => {
     await useFake();
-    const [personal] = await db.select().from(collections);
-    expect(personal).toBeTruthy();
-    const platformRes = await call(app, "POST", "/collections", {
-      cookie: adminCookie,
-      body: { name: "Platform", parentId: null },
-    });
-    const platform = collectionSummary.parse(await platformRes.json()).id;
-    const moved = await call(app, "POST", `/documents/${docId}/move`, {
-      cookie: adminCookie,
-      body: { collectionId: platform },
-    });
-    expect(moved.status).toBe(200);
-    const [allUsers] = await db.select().from(groups).where(eq(groups.systemKey, "all_users"));
-    await call(app, "PUT", "/admin/permissions", {
-      cookie: adminCookie,
-      body: { changes: [{ collectionId: platform, groupId: allUsers?.id, level: "view" }] },
-    });
-    await createUser(db, { name: "Rina", email: "rina@acme.co", password: "rina-password-123" });
-    const rina = await login(app, "rina@acme.co", "rina-password-123");
+    const rina = await viewer();
     expect((await call(app, "GET", `/documents/${docId}/chat`, { cookie: rina })).status).toBe(200);
     expect((await post(`/documents/${docId}/chat`, { message: "x" }, undefined, rina)).status).toBe(
       403,
@@ -262,6 +262,66 @@ describe("coverage after the reply", () => {
         logprobs: null,
       },
     ],
+  });
+
+  it("says so when the assessment fails, keeps the reply, and a retry fills it in", async () => {
+    await useStubOpenAI();
+    let assessmentWorks = false;
+    stub.handle((req) => {
+      const body = z.object({ stream: z.boolean().optional() }).parse(req.body);
+      if (body.stream) return { sse: [{ data: chunk("Noted.") }], done: "[DONE]" };
+      return assessmentWorks
+        ? { json: completion(coverageWith([])) }
+        : { status: 400, json: { error: { message: "unsupported", type: "invalid" } } };
+    });
+
+    const list = await all(await post(`/documents/${docId}/chat`, { message: "One" }));
+    expect(list.map((e) => e.type)).toContain("coverage_failed");
+    expect((await thread()).messages.at(-1)).toMatchObject({
+      content: "Noted.",
+      interrupted: false,
+    });
+    expect((await thread()).state).toBeNull();
+
+    assessmentWorks = true;
+    const retried = await post(`/documents/${docId}/coverage`, {});
+    expect(retried.status).toBe(200);
+    expect((await thread()).state?.sections.every((s) => s.coverage === "covered")).toBe(true);
+  });
+
+  it("only editors can assess coverage again", async () => {
+    await useFake();
+    const cookie = await viewer();
+    expect((await call(app, "GET", `/documents/${docId}/chat`, { cookie })).status).toBe(200);
+
+    const res = await call(app, "POST", `/documents/${docId}/coverage`, { cookie, body: {} });
+
+    expect(res.status).toBe(403);
+  });
+
+  it("fits the conversation to the default model's context window", async () => {
+    const prompts: string[] = [];
+    const record = () =>
+      stub.handle((req) => {
+        const body = z.object({ stream: z.boolean().optional() }).parse(req.body);
+        prompts.push(JSON.stringify(req.body));
+        return body.stream
+          ? { sse: [{ data: chunk("Noted.") }], done: "[DONE]" }
+          : { json: completion(coverageWith([])) };
+      });
+
+    await useStubOpenAI({ context_length: 8_000 });
+    record();
+    await all(await post(`/documents/${docId}/chat`, { message: "The problem" }));
+    for (const message of [`EARLY ${"x".repeat(7000)}`, "y".repeat(7000), "z".repeat(7000)]) {
+      await all(await post(`/documents/${docId}/chat`, { message }));
+    }
+    prompts.length = 0;
+    await all(await post(`/documents/${docId}/chat`, { message: `Latest ${"w".repeat(7000)}` }));
+
+    expect(prompts[0]).toContain("Latest");
+    expect(prompts[0]).toContain("The problem");
+    expect(prompts[0]).not.toContain("EARLY");
   });
 
   it("releases the document at reply_done, and a stale assessment is not saved", async () => {
@@ -332,7 +392,9 @@ describe("abort and provider errors", () => {
       .toMatchObject({ content: "Partial", interrupted: true });
     // The lock is released.
     stub.handle(() => ({ status: 500, json: { error: { message: "down" } } }));
-    expect((await post(`/documents/${docId}/chat`, { message: "again" })).status).toBe(200);
+    const again = await post(`/documents/${docId}/chat`, { message: "again" });
+    expect(again.status).toBe(200);
+    await all(again);
   });
 
   it("reports a provider failure as a normalized error event without the key", async () => {
@@ -363,6 +425,163 @@ describe("draft", () => {
     const list = await all(await post(`/documents/${docId}/draft`, { force: true }));
     expect(list.filter((e) => e.type === "section_skipped")).toHaveLength(12);
     expect((await sectionsNow()).every((s) => s.completeness === "empty")).toBe(true);
+  });
+
+  describe("when the model stops early", () => {
+    const choice = (delta: object, finish_reason: string | null) => ({
+      id: "c",
+      object: "chat.completion.chunk",
+      created: 1,
+      model: "gpt-x",
+      choices: [{ index: 0, delta, finish_reason }],
+    });
+
+    beforeEach(async () => {
+      await useStubOpenAI();
+      await saveState(db, docId, {
+        sections: KEYS.map((key) => ({ key, coverage: "covered" as const, note: "" })),
+        openQuestions: [],
+        readyToDraft: true,
+        suggestions: [],
+      });
+      stub.handle(() => ({
+        sse: [
+          { data: choice({ content: "Refunds need approval from fin" }, null) },
+          { data: choice({}, "length") },
+        ],
+        done: "[DONE]",
+      }));
+    });
+
+    it("keeps the text but marks the section unfinished, then goes on", async () => {
+      const list = await all(
+        await post(`/documents/${docId}/draft`, { sections: ["overview", "problem"] }),
+      );
+
+      expect(list.filter((e) => e.type === "section_done")).toHaveLength(2);
+      const overview = (await sectionsNow()).find((s) => s.key === "overview");
+      expect(overview).toMatchObject({ completeness: "partial", cutOff: true });
+    });
+
+    it("goes on to the next section when nothing was written before the cut", async () => {
+      stub.handle(() => ({ sse: [{ data: choice({}, "length") }], done: "[DONE]" }));
+
+      const list = await all(
+        await post(`/documents/${docId}/draft`, { sections: ["overview", "problem"] }),
+      );
+
+      expect(list.filter((e) => e.type === "section_skipped")).toEqual([
+        { type: "section_skipped", key: "overview", reason: "cut_off" },
+        { type: "section_skipped", key: "problem", reason: "cut_off" },
+      ]);
+      expect(list.at(-1)?.type).toBe("done");
+      expect((await thread()).messages.at(-1)?.content).toContain(
+        "Not written (the model stopped before any text): Overview, Problem Statement.",
+      );
+    });
+
+    it("clears the mark once someone saves the section", async () => {
+      await all(await post(`/documents/${docId}/draft`, { sections: ["overview"] }));
+      const drafted = (await sectionsNow()).find((s) => s.key === "overview");
+      if (!drafted) throw new Error("overview missing");
+
+      await call(app, "PUT", `/documents/${docId}/sections/overview`, {
+        cookie: adminCookie,
+        body: { content: drafted.content, revision: drafted.revision },
+      });
+
+      expect((await sectionsNow()).find((s) => s.key === "overview")?.cutOff).toBe(false);
+    });
+
+    it("never offers a cut-off revision as a proposal", async () => {
+      const list = await all(
+        await post(`/documents/${docId}/sections/overview/revise`, { instruction: "Shorter" }),
+      );
+
+      expect(list.at(-1)).toMatchObject({ type: "error", code: "truncated" });
+      expect(list.map((e) => e.type)).not.toContain("done");
+    });
+  });
+
+  it("stores what a draft still misses until the section changes", async () => {
+    await useFake();
+    fakeResponses(coverageWith([]));
+    await all(await post(`/documents/${docId}/chat`, { message: "Refunds" }));
+    fakeResponses({ completeness: "partial", note: "Target and deadline" });
+
+    await all(await post(`/documents/${docId}/draft`, { sections: ["goals"] }));
+    const drafted = (await sectionsNow()).find((s) => s.key === "goals");
+    expect(drafted).toMatchObject({
+      completeness: "partial",
+      completenessNote: "Target and deadline",
+    });
+
+    await call(app, "PUT", `/documents/${docId}/sections/goals`, {
+      cookie: adminCookie,
+      body: { content: drafted?.content, revision: drafted?.revision },
+    });
+    expect((await sectionsNow()).find((s) => s.key === "goals")?.completenessNote).toBe("");
+  });
+
+  describe("only the empty ones of the sections asked for", () => {
+    const save = (key: string, text: string) =>
+      call(app, "PUT", `/documents/${docId}/sections/${key}`, {
+        cookie: adminCookie,
+        body: { content: written(text), revision: 0 },
+      });
+    const contentOf = async (key: string) =>
+      (await sectionsNow()).find((s) => s.key === key)?.content;
+
+    beforeEach(async () => {
+      await useFake();
+      fakeResponses(coverageWith([]));
+      await all(await post(`/documents/${docId}/chat`, { message: "Refunds" }));
+    });
+
+    it("keeps a section that already has text and sends its current state", async () => {
+      await save("overview", "Mine");
+
+      const list = await all(
+        await post(`/documents/${docId}/draft`, {
+          sections: ["overview", "problem"],
+          onlyEmpty: true,
+        }),
+      );
+
+      const kept = list.flatMap((e) => (e.type === "section_kept" ? [e.section] : []));
+      expect(kept).toMatchObject([{ key: "overview", content: written("Mine") }]);
+      const done = list.flatMap((e) => (e.type === "section_done" ? [e.section.key] : []));
+      expect(done).toEqual(["problem"]);
+      expect(await contentOf("overview")).toEqual(written("Mine"));
+      expect((await thread()).messages.at(-1)?.content).toContain(
+        "Kept what was written: Overview.",
+      );
+    });
+
+    it("keeps text someone writes while earlier sections are being drafted", async () => {
+      const res = await post(`/documents/${docId}/draft`, {
+        sections: ["overview", "problem", "goals"],
+        onlyEmpty: true,
+      });
+
+      const types: string[] = [];
+      for await (const event of events(res)) {
+        if (event.type === "section_start" && event.key === "overview")
+          await save("goals", "Budi's");
+        types.push(event.type);
+      }
+
+      expect(types).toContain("section_kept");
+      expect(await contentOf("goals")).toEqual(written("Budi's"));
+    });
+
+    it("still replaces a written section when it is redrafted on purpose", async () => {
+      await save("overview", "Mine");
+
+      await all(await post(`/documents/${docId}/draft`, { sections: ["overview"] }));
+
+      expect(await contentOf("overview")).not.toEqual(written("Mine"));
+    });
   });
 
   it("drafts empty sections as llm versions and leaves written ones alone", async () => {

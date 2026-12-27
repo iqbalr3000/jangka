@@ -1,15 +1,21 @@
 import { expect, type Page, test } from "@playwright/test";
-import { ADMIN, MEMBER, signIn } from "../session";
-
-const outline = (page: Page) => page.getByRole("navigation", { name: "Outline" });
-const panel = (page: Page) => page.getByRole("complementary", { name: "Assistant" });
+import {
+  ADMIN,
+  activity,
+  composer,
+  MEMBER,
+  openActivity,
+  openNewDocument,
+  progress,
+  send,
+  signIn,
+} from "../session";
 
 async function newDocument(
   page: Page,
   input: { type: "BRD" | "PRD" | "TSD"; title: string; collection: string; source?: string },
 ) {
-  await page.getByRole("button", { name: "+ New", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "New document" });
+  const dialog = await openNewDocument(page);
   await dialog.getByText(input.type, { exact: true }).click();
   await expect(dialog.getByRole("radio", { name: new RegExp(`^${input.type}`) })).toBeChecked();
   await dialog.getByLabel("Title").fill(input.title);
@@ -20,10 +26,6 @@ async function newDocument(
   await expect(page.getByLabel("Document title")).toHaveValue(input.title);
 }
 
-async function openTrace(page: Page) {
-  await panel(page).getByRole("tab", { name: "Trace" }).click();
-}
-
 test("BRD → PRD → TSD chain with linked requirements; restricted BRD for a member", async ({
   browser,
 }) => {
@@ -32,18 +34,10 @@ test("BRD → PRD → TSD chain with linked requirements; restricted BRD for a m
 
   // BRD in the admin's Personal collection: the member can't see it.
   await newDocument(admin, { type: "BRD", title: "Refund BRD", collection: "Personal" });
-  await panel(admin).getByRole("tab", { name: "Chat" }).click();
-  await panel(admin)
-    .getByRole("textbox", { name: "Message the assistant" })
-    .fill("Refunds take 7 days.");
-  await panel(admin)
-    .getByRole("textbox", { name: "Message the assistant" })
-    .press("ControlOrMeta+Enter");
-  await expect(panel(admin)).toContainText("COVERAGE 13/13");
-  await admin.getByRole("button", { name: "Draft all" }).click();
-  await expect(outline(admin)).toContainText("13 of 13 complete", { timeout: 30_000 });
-  await openTrace(admin);
-  await expect(panel(admin)).toContainText("BR-001");
+  await send(admin, "Refunds take 7 days.");
+  await admin.getByRole("button", { name: "Draft 13 sections" }).click();
+  await expect(progress(admin, "13 of 13 written")).toBeVisible({ timeout: 30_000 });
+  await expect(await openActivity(admin, "trace")).toContainText("BR-001");
 
   // PRD from the BRD, in Platform (the member can view it since the access spec).
   await newDocument(admin, {
@@ -52,11 +46,20 @@ test("BRD → PRD → TSD chain with linked requirements; restricted BRD for a m
     collection: "Platform",
     source: "BRD · Refund BRD",
   });
+  // One primary button: the source until the user types, then Send.
+  const fromSource = admin.getByRole("button", { name: "Draft from Refund BRD" });
+  const sendButton = admin.getByRole("button", { name: "Send", exact: true });
+  await expect(fromSource).toHaveAttribute("data-variant", "default");
+  await expect(sendButton).toHaveAttribute("data-variant", "outline");
+  await composer(admin).fill("Only for web");
+  await expect(fromSource).toHaveAttribute("data-variant", "outline");
+  await expect(sendButton).toHaveAttribute("data-variant", "default");
+  await composer(admin).fill("");
+  await fromSource.click();
+  await expect(progress(admin, "12 of 12 written")).toBeVisible({ timeout: 30_000 });
   await expect(admin.getByRole("link", { name: /↑ BRD · Refund BRD/ })).toBeVisible();
-  await admin.getByRole("button", { name: "Draft from source" }).click();
-  await expect(outline(admin)).toContainText("12 of 12 complete", { timeout: 30_000 });
-  await openTrace(admin);
-  const fr = panel(admin)
+  await openActivity(admin, "trace");
+  const fr = activity(admin)
     .getByRole("listitem")
     .filter({ hasText: /^FR-001/ });
   await expect(fr.getByRole("link", { name: "BR-001" })).toBeVisible();
@@ -68,17 +71,17 @@ test("BRD → PRD → TSD chain with linked requirements; restricted BRD for a m
     collection: "Platform",
     source: "PRD · Refund PRD",
   });
-  await admin.getByRole("button", { name: "Draft from source" }).click();
-  await expect(outline(admin)).toContainText("13 of 13 complete", { timeout: 30_000 });
-  await openTrace(admin);
-  const tr = panel(admin)
+  await admin.getByRole("button", { name: "Draft from Refund PRD" }).click();
+  await expect(progress(admin, "13 of 13 written")).toBeVisible({ timeout: 30_000 });
+  await openActivity(admin, "trace");
+  const tr = activity(admin)
     .getByRole("listitem")
     .filter({ hasText: /^TR-001/ });
   await expect(tr.getByRole("link", { name: "FR-001" })).toBeVisible();
 
   // The PRD now shows TR-001 downstream of FR-001.
   await admin.goto(prdUrl);
-  await openTrace(admin);
+  await openActivity(admin, "trace");
   await expect(fr.getByRole("link", { name: "TR-001" })).toBeVisible();
 
   // Codes in the text are chips: hover explains, click opens the Trace tab on the requirement.
@@ -87,9 +90,9 @@ test("BRD → PRD → TSD chain with linked requirements; restricted BRD for a m
   await upstreamChip.hover();
   await expect(admin.getByRole("tooltip")).toContainText("↑ BR-001");
   await expect(admin.getByRole("tooltip")).toContainText("Refund BRD");
-  await panel(admin).getByRole("tab", { name: "Chat" }).click();
+  await activity(admin).getByRole("button", { name: "Close activity" }).click();
   await frTable.locator('[data-req="FR-001"]').first().click();
-  await expect(panel(admin).getByRole("tab", { name: "Trace" })).toHaveAttribute(
+  await expect(activity(admin).getByRole("tab", { name: "Trace" })).toHaveAttribute(
     "aria-selected",
     "true",
   );
@@ -101,10 +104,10 @@ test("BRD → PRD → TSD chain with linked requirements; restricted BRD for a m
   await expect(member.getByText("You have view access.")).toBeVisible();
   await expect(member.getByText("Restricted document").first()).toBeVisible();
   await expect(member.locator("body")).not.toContainText("Refund BRD");
-  await openTrace(member);
-  await expect(panel(member)).toContainText("Restricted document");
-  await expect(panel(member)).not.toContainText("Refund BRD");
-  await expect(panel(member).getByRole("link", { name: "BR-001" })).toHaveCount(0);
+  const memberTrace = await openActivity(member, "trace");
+  await expect(memberTrace).toContainText("Restricted document");
+  await expect(memberTrace).not.toContainText("Refund BRD");
+  await expect(memberTrace.getByRole("link", { name: "BR-001" })).toHaveCount(0);
   // The restricted upstream chip shows only the code already in the text: no requirement or title.
   const memberChip = member
     .getByRole("textbox", { name: "Functional Requirements", exact: true })

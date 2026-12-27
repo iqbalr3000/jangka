@@ -9,6 +9,7 @@ import { NewTemplateDialog } from "@/components/admin/new-template-dialog";
 import { ErrorBanner } from "@/components/error-banner";
 import { FormField } from "@/components/form-field";
 import { LoadingRows } from "@/components/loading-rows";
+import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -113,37 +114,31 @@ function TemplatesPage() {
   const error = families.error ?? action.error;
 
   return (
-    <div className="flex flex-col gap-6 px-10 pt-7 pb-10">
-      <header className="flex items-end gap-3">
-        <div className="flex flex-1 flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">Admin</span>
-          <h1 className="text-2xl font-semibold tracking-[-0.02em]">Templates</h1>
-          <p className="max-w-[620px] text-sm text-muted-foreground">
-            Create a template from scratch or from an existing one. Published versions never change;
-            documents keep the version they were created with.
-          </p>
-        </div>
-        <Button size="sm" variant="outline" onClick={() => fileInput.current?.click()}>
-          Import…
-        </Button>
-        <input
-          ref={fileInput}
-          type="file"
-          accept=".json,application/json"
-          aria-label="Template file"
-          className="hidden"
-          onChange={async (event) => {
-            const file = event.target.files?.[0];
-            // Reset so picking the same file again still fires a change.
-            event.target.value = "";
-            if (file) setPicked({ file: await readTemplateFile(file), key: Date.now() });
-          }}
-        />
-        <Button size="sm" onClick={() => setCreating(true)}>
-          New template
-        </Button>
-      </header>
-
+    <Page
+      title="Templates"
+      description="Create a template from scratch or from an existing one. Published versions never change; documents keep the version they were created with."
+      actions={
+        <>
+          <Button variant="outline" onClick={() => fileInput.current?.click()}>
+            Import…
+          </Button>
+          <Button onClick={() => setCreating(true)}>New template</Button>
+        </>
+      }
+    >
+      <input
+        ref={fileInput}
+        type="file"
+        accept=".json,application/json"
+        aria-label="Template file"
+        className="hidden"
+        onChange={async (event) => {
+          const file = event.target.files?.[0];
+          // Reset so picking the same file again still fires a change.
+          event.target.value = "";
+          if (file) setPicked({ file: await readTemplateFile(file), key: Date.now() });
+        }}
+      />
       {error && <ErrorBanner>{errorMessage(error)}</ErrorBanner>}
       {families.isPending && <LoadingRows />}
 
@@ -230,7 +225,7 @@ function TemplatesPage() {
           </form>
         </DialogContent>
       </Dialog>
-    </div>
+    </Page>
   );
 }
 

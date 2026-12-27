@@ -183,6 +183,40 @@ describe("prompts", () => {
     expect(rec.system[0]).toContain("Never invent");
   });
 
+  it("interview gives the model the template's interview questions", async () => {
+    const rec = recording();
+
+    await collect(interview({ provider: rec.provider, model: "m" }, { doc, transcript: [] }));
+
+    const hints = template.sections.flatMap((s) => s.interviewHints);
+    expect(hints.length).toBeGreaterThan(0);
+    for (const hint of hints) expect(rec.system[0]).toContain(hint);
+  });
+
+  it("interview replies in the user's language", async () => {
+    const rec = recording();
+
+    await collect(interview({ provider: rec.provider, model: "m" }, { doc, transcript: [] }));
+
+    expect(rec.system[0]).toContain("Reply in the language the user writes in");
+  });
+
+  it("drafts in the user's language but keeps the indexed table headers", async () => {
+    const rec = recording();
+    const section = template.sections.find((s) => s.key === "functional_requirements");
+    if (!section) throw new Error("functional_requirements missing");
+
+    await collect(
+      draftSection(
+        { provider: rec.provider, model: "m" },
+        { doc, transcript: [], section, note: "" },
+      ),
+    );
+
+    expect(rec.system[0]).toContain("Write in the language the user writes in");
+    expect(rec.system[0]).toContain("Keep requirement codes, priorities and table headers");
+  });
+
   it("draft includes the section guidance, the diagram rule and the transcript", async () => {
     const rec = recording();
     const section = template.sections.find((s) => s.key === "user_flow");

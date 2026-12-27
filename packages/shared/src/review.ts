@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { docTypeSchema, documentStatus } from "./document";
+import { completeness, docTypeSchema, documentStatus } from "./document";
 
 const userRef = z.object({ id: z.string(), name: z.string() });
 const sectionKey = z.string().regex(/^[a-z][a-z0-9_]*$/);
@@ -98,6 +98,8 @@ export const myReview = z.object({
   id: z.string(),
   title: z.string(),
   docType: docTypeSchema,
+  /** One entry per template section, in order. */
+  completeness: z.array(completeness),
   collectionName: z.string(),
   myVerdict: reviewVerdict.nullable(),
   /** When it entered review. */

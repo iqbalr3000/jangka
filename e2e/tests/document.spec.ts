@@ -1,23 +1,23 @@
 import { expect, type Page, test } from "@playwright/test";
-import { ADMIN, signIn } from "../session";
+import { ADMIN, openNewDocument, rail, signIn, writeMyself } from "../session";
 
-const outline = (page: Page) => page.getByRole("navigation", { name: "Outline" });
 const saveStatus = (page: Page) => page.getByRole("status").filter({ hasText: /Sav|Conflict/ });
 
 test("create a PRD, edit sections with a diagram, resolve a conflict", async ({ browser }) => {
   const page = await signIn(browser, ADMIN);
-  await page.getByRole("button", { name: "+ New", exact: true }).click();
-  await page.getByLabel("Title").fill("Checkout revamp");
+  const dialog = await openNewDocument(page);
+  await dialog.getByLabel("Title").fill("Checkout revamp");
   await expect(page.getByRole("combobox", { name: "Collection" })).toHaveValue(/.+/);
   await page.getByRole("button", { name: "Create" }).click();
   await expect(page.getByLabel("Document title")).toHaveValue("Checkout revamp");
-  await expect(outline(page)).toContainText("0 of 12 complete");
+  await writeMyself(page);
+  await expect(rail(page)).toContainText("0 of 12 written");
 
   const overview = page.getByRole("textbox", { name: "Overview", exact: true });
   await overview.click();
   await page.keyboard.type("One-page checkout for returning customers.");
   await expect(saveStatus(page)).toHaveText(/Saved/);
-  await expect(outline(page)).toContainText("1 of 12 complete");
+  await expect(rail(page)).toContainText("1 of 12 written");
 
   await page.getByRole("textbox", { name: "User Flow", exact: true }).click();
   await page.keyboard.type("/diagram");

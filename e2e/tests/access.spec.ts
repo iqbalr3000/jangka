@@ -11,7 +11,7 @@ test("a member sees a collection and its documents only after a grant", async ({
   await expect(admin.getByRole("heading", { name: "Platform" })).toBeVisible();
   const platformUrl = admin.url();
 
-  await admin.getByRole("button", { name: "+ New document" }).click();
+  await admin.getByRole("button", { name: "New document", exact: true }).click();
   await admin.getByLabel("Title").fill("Refund self-service");
   await admin.getByRole("button", { name: "Create" }).click();
   await expect(admin.getByLabel("Document title")).toHaveValue("Refund self-service");
@@ -37,7 +37,8 @@ test("a member sees a collection and its documents only after a grant", async ({
   await sidebar(member).getByRole("link", { name: "Platform" }).click();
   await expect(member.getByRole("heading", { name: "Platform" })).toBeVisible();
   await expect(member.getByText("Access: View (via All Users)")).toBeVisible();
-  await expect(member.getByRole("button", { name: "+ New collection" })).toHaveCount(0);
+  await expect(member.getByRole("button", { name: "New collection" })).toHaveCount(0);
+  await expect(member.getByRole("button", { name: "New document" })).toHaveCount(0);
 
   await member.getByRole("link", { name: /Refund self-service/ }).click();
   await expect(member.getByText("You have view access.")).toBeVisible();

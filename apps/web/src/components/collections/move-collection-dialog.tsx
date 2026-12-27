@@ -114,7 +114,7 @@ export function MoveCollectionDialog({ collection, userId, onClose }: MoveCollec
             );
           })}
         </div>
-        {selected?.personal && movingFromShared && (
+        {selected?.personalOwnerId && movingFromShared && (
           <p className="text-[13px] text-status-partial">
             Personal collections can't be shared: group access set on this collection and its
             sub-collections will be removed.

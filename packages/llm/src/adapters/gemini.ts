@@ -1,4 +1,4 @@
-import { ApiError, type Content, GoogleGenAI } from "@google/genai";
+import { ApiError, type Content, FinishReason, GoogleGenAI } from "@google/genai";
 import { fromHttp, LLMError, toLLMError } from "../errors";
 import { generateWithRetry, parseJson, toGeminiSchema } from "../structured";
 import type {
@@ -17,6 +17,21 @@ function classify(error: unknown): LLMError | undefined {
   }
   if (error instanceof ApiError) return fromHttp(error.status, error.message);
   return undefined;
+}
+
+const FINISHED = new Set<string>([
+  FinishReason.STOP,
+  FinishReason.FINISH_REASON_UNSPECIFIED,
+  FinishReason.OTHER,
+]);
+
+function unfinished(
+  finishReason: string | undefined,
+  blockReason: string | undefined,
+): LLMError | undefined {
+  if (blockReason) return new LLMError("refused");
+  if (!finishReason || FINISHED.has(finishReason)) return undefined;
+  return new LLMError(finishReason === FinishReason.MAX_TOKENS ? "truncated" : "refused");
 }
 
 function contents(req: ChatRequest): Content[] {
@@ -57,6 +72,13 @@ export function geminiProvider(config: ProviderConfig): LLMProvider {
         inputTokens: response.usageMetadata?.promptTokenCount ?? 0,
         outputTokens: response.usageMetadata?.candidatesTokenCount ?? 0,
       });
+
+      const failure = unfinished(
+        response.candidates?.[0]?.finishReason,
+        response.promptFeedback?.blockReason,
+      );
+      if (failure) throw failure;
+
       return parseJson(response.text ?? "");
     } catch (error) {
       throw toLLMError(error, signal, classify);
@@ -66,6 +88,9 @@ export function geminiProvider(config: ProviderConfig): LLMProvider {
   return {
     async *streamText(req, signal): AsyncIterable<StreamEvent> {
       const usage = { inputTokens: 0, outputTokens: 0 };
+      let finishReason: string | undefined;
+      let blockReason: string | undefined;
+
       try {
         const stream = await client.models.generateContentStream({
           model: req.model,
@@ -75,16 +100,20 @@ export function geminiProvider(config: ProviderConfig): LLMProvider {
         for await (const chunk of stream) {
           const text = chunk.text;
           if (text) yield { type: "text", delta: text };
+          finishReason = chunk.candidates?.[0]?.finishReason ?? finishReason;
+          blockReason = chunk.promptFeedback?.blockReason ?? blockReason;
           if (chunk.usageMetadata) {
             usage.inputTokens = chunk.usageMetadata.promptTokenCount ?? usage.inputTokens;
             usage.outputTokens = chunk.usageMetadata.candidatesTokenCount ?? usage.outputTokens;
           }
         }
         // SDK streams end quietly when aborted instead of throwing.
-        if (signal?.aborted) yield { type: "error", error: new LLMError("aborted") };
-        else yield { type: "done", usage };
+        const error = signal?.aborted
+          ? new LLMError("aborted")
+          : unfinished(finishReason, blockReason);
+        yield error ? { type: "error", error, usage } : { type: "done", usage };
       } catch (error) {
-        yield { type: "error", error: toLLMError(error, signal, classify) };
+        yield { type: "error", error: toLLMError(error, signal, classify), usage };
       }
     },
 

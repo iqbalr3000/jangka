@@ -8,35 +8,45 @@ import {
 } from "@jangka/llm";
 import { CryptoError, decryptSecret } from "@jangka/shared/crypto";
 import { AppError } from "@jangka/shared/errors";
-import type { LLMProviderView } from "@jangka/shared/llm";
+import { type LLMProviderView, llmErrorReason } from "@jangka/shared/llm";
 import { eq } from "drizzle-orm";
+import { z } from "zod";
 import type { Logger } from "../logger";
 
 type Db = Database | Transaction;
 export type ProviderRow = typeof llmProviders.$inferSelect;
 
-export async function defaultProvider(
-  db: Db,
-): Promise<{ providerId: string | null; model: string | null }> {
+type DefaultModel = {
+  providerId: string | null;
+  model: string | null;
+  contextWindow: number | null;
+};
+
+export async function defaultProvider(db: Db): Promise<DefaultModel> {
   const [row] = await db
     .select({
       providerId: instanceSettings.defaultLlmProviderId,
       model: instanceSettings.defaultModel,
+      contextWindow: instanceSettings.defaultModelContext,
     })
     .from(instanceSettings)
     .where(eq(instanceSettings.id, 1));
-  return { providerId: row?.providerId ?? null, model: row?.model ?? null };
+  return row ?? { providerId: null, model: null, contextWindow: null };
 }
 
-export async function setDefault(
-  db: Db,
-  providerId: string | null,
-  model: string | null,
-): Promise<void> {
+export async function setDefault(db: Db, next: DefaultModel): Promise<void> {
   await db
     .update(instanceSettings)
-    .set({ defaultLlmProviderId: providerId, defaultModel: model })
+    .set({
+      defaultLlmProviderId: next.providerId,
+      defaultModel: next.model,
+      defaultModelContext: next.contextWindow,
+    })
     .where(eq(instanceSettings.id, 1));
+}
+
+export async function clearDefault(db: Db): Promise<void> {
+  await setDefault(db, { providerId: null, model: null, contextWindow: null });
 }
 
 export function providerView(row: ProviderRow, defaultId: string | null): LLMProviderView {
@@ -55,15 +65,9 @@ export function providerView(row: ProviderRow, defaultId: string | null): LLMPro
 
 function parseReason(value: string | null): LLMProviderView["lastTestError"] {
   if (value === null) return null;
-  return value === "auth" ||
-    value === "rate_limit" ||
-    value === "context_length" ||
-    value === "invalid_output" ||
-    value === "invalid_request" ||
-    value === "provider_down" ||
-    value === "aborted"
-    ? value
-    : "provider_down";
+
+  const reason = llmErrorReason.safeParse(value);
+  return reason.success ? reason.data : "provider_down";
 }
 
 export function storedConfig(row: ProviderRow, masterKey: Buffer): ProviderConfig {
@@ -142,4 +146,25 @@ export async function testProvider(
     const models = await provider.listModels();
     return { models, latencyMs: Math.round(performance.now() - started) };
   });
+}
+
+const MODEL_CHECK_TIMEOUT_MS = 60_000;
+
+/**
+ * One small structured call, the kind every document needs: a model can be listed and still
+ * reject it.
+ */
+export async function checkModel(
+  factory: ProviderFactory,
+  logger: Logger,
+  config: ProviderConfig,
+  model: string,
+): Promise<void> {
+  await callProvider(logger, config.kind, () =>
+    factory(config).generateObject(
+      { model, messages: [{ role: "user", content: "Set ok to true." }] },
+      z.object({ ok: z.boolean() }),
+      AbortSignal.timeout(MODEL_CHECK_TIMEOUT_MS),
+    ),
+  );
 }

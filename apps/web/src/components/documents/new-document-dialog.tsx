@@ -15,17 +15,22 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { apiFetch } from "@/lib/api";
-import { collectionsKey, collectionTreeQuery, editableDestinations } from "@/lib/collections";
+import {
+  collectionsKey,
+  collectionTreeQuery,
+  editableDestinations,
+  ROOT_ID,
+  visibilityText,
+} from "@/lib/collections";
 import { documentsOfTypeQuery } from "@/lib/documents";
 import { errorMessage } from "@/lib/form-errors";
 import { templatePickerQuery } from "@/lib/templates";
 import { docTypeLabels } from "@/lib/trace";
 import { cn } from "@/lib/utils";
 
-const ROOT_VALUE = "root";
 const NO_SOURCE = "";
 
-type DocType = keyof typeof docTypeLabels;
+export type DocType = keyof typeof docTypeLabels;
 
 const TYPES: { value: DocType; name: string }[] = [
   { value: "brd", name: "Business Requirements" },
@@ -37,8 +42,9 @@ type NewDocumentDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   userId: string;
-  /** Preselected when editable; otherwise the user's Personal collection. */
+  /** Preselected when editable (`ROOT_ID` included); otherwise the user's Personal collection. */
   defaultCollectionId?: string | null;
+  defaultType?: DocType;
 };
 
 export function NewDocumentDialog({
@@ -46,6 +52,7 @@ export function NewDocumentDialog({
   onOpenChange,
   userId,
   defaultCollectionId,
+  defaultType = "prd",
 }: NewDocumentDialogProps) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -53,7 +60,7 @@ export function NewDocumentDialog({
   const [title, setTitle] = useState("");
   const [target, setTarget] = useState<string>("");
   const [titleError, setTitleError] = useState<string>();
-  const [docType, setDocType] = useState<DocType>("prd");
+  const [docType, setDocType] = useState<DocType>(defaultType);
   const [source, setSource] = useState<string>(NO_SOURCE);
   const [templateId, setTemplateId] = useState<string>("");
   const picker = useQuery({ ...templatePickerQuery(docType), enabled: open });
@@ -66,6 +73,7 @@ export function NewDocumentDialog({
   const options = tree.data
     ? editableDestinations(tree.data.items, tree.data.rootLevel === "edit", userId)
     : [];
+  const destination = options.find((option) => (option.id ?? ROOT_ID) === target);
 
   const create = useMutation({
     mutationFn: (input: {
@@ -92,21 +100,21 @@ export function NewDocumentDialog({
     if (!open) return;
     setTitle("");
     setTitleError(undefined);
-    setDocType("prd");
+    setDocType(defaultType);
     setSource(NO_SOURCE);
     setTemplateId("");
     reset();
-  }, [open, reset]);
+  }, [open, defaultType, reset]);
 
   // Pick the default once the tree is loaded.
   useEffect(() => {
     if (!open || !tree.data) return;
     const items = tree.data.items;
     const editable = editableDestinations(items, tree.data.rootLevel === "edit", userId);
-    const wanted = editable.find((o) => o.id === (defaultCollectionId ?? undefined));
+    const wanted = editable.find((o) => (o.id ?? ROOT_ID) === defaultCollectionId);
     const personal = items.find((i) => i.personalOwnerId === userId);
     const fallback = wanted ?? editable.find((o) => o.id === personal?.id) ?? editable[0];
-    setTarget(fallback ? (fallback.id ?? ROOT_VALUE) : "");
+    setTarget(fallback ? (fallback.id ?? ROOT_ID) : "");
   }, [open, tree.data, defaultCollectionId, userId]);
 
   function submit(event: FormEvent) {
@@ -115,7 +123,7 @@ export function NewDocumentDialog({
     if (!target) return;
     create.mutate({
       title: title.trim(),
-      collectionId: target === ROOT_VALUE ? null : target,
+      collectionId: target === ROOT_ID ? null : target,
       docType,
       sourceDocumentId: upstream && source !== NO_SOURCE ? source : undefined,
       templateId: templateId || undefined,
@@ -211,12 +219,17 @@ export function NewDocumentDialog({
             >
               {tree.isPending && <option value="">Loading…</option>}
               {options.map((option) => (
-                <option key={option.id ?? ROOT_VALUE} value={option.id ?? ROOT_VALUE}>
+                <option key={option.id ?? ROOT_ID} value={option.id ?? ROOT_ID}>
                   {"  ".repeat(option.depth)}
                   {option.label}
                 </option>
               ))}
             </select>
+            {destination && (
+              <span className="text-xs text-muted-foreground">
+                {visibilityText(destination, userId)}
+              </span>
+            )}
           </div>
           {upstream && (
             <div className="flex flex-col gap-1.5">

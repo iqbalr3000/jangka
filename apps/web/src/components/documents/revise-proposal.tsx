@@ -73,9 +73,9 @@ export function ReviseProposal({
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="flex-1 text-xs text-muted-foreground">
+        <span role="status" className="flex-1 text-xs text-muted-foreground">
           {ready
-            ? `${changes} change${changes === 1 ? "" : "s"} · Esc discard · ${modKeyLabel}↵ accept`
+            ? `Proposal ready: ${changes} change${changes === 1 ? "" : "s"} · Esc discard · ${modKeyLabel}↵ accept`
             : "Writing proposal…"}
         </span>
         <Button size="sm" variant="ghost" onClick={onDiscard} disabled={busy}>

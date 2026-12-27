@@ -5,7 +5,7 @@ import { ADMIN, signIn } from "../session";
 test("an admin adds an OIDC provider and signs in with it", async ({ browser }) => {
   const admin = await signIn(browser, ADMIN);
   await admin.goto("/admin/auth");
-  await admin.getByRole("button", { name: "+ Add provider" }).click();
+  await admin.getByRole("button", { name: "Add provider" }).click();
   const dialog = admin.getByRole("dialog", { name: "Add SSO provider" });
   await expect(dialog).toContainText("/api/v1/auth/oidc/callback");
   await dialog.getByText("OpenID Connect", { exact: true }).click();

@@ -127,6 +127,13 @@
       "when": 1793508817319,
       "tag": "0017_comment_anchors",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798338343666,
+      "tag": "0018_draft_quality",
+      "breakpoints": true
     }
   ]
 }

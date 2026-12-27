@@ -5,6 +5,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ErrorBanner } from "@/components/error-banner";
 import { LoadingRows } from "@/components/loading-rows";
+import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api";
 import { errorMessage } from "@/lib/form-errors";
@@ -94,16 +95,10 @@ function AuditLogPage() {
   };
 
   return (
-    <div className="flex flex-col gap-6 px-10 pt-7 pb-10">
-      <header className="flex flex-col gap-1.5">
-        <span className="text-xs text-muted-foreground">Admin</span>
-        <h1 className="text-2xl font-semibold tracking-[-0.02em]">Audit log</h1>
-        <p className="max-w-[620px] text-sm text-muted-foreground">
-          Every change made through Jangka, who made it and when. Entries can't be edited or
-          deleted.
-        </p>
-      </header>
-
+    <Page
+      title="Audit log"
+      description="Every change made through Jangka, who made it and when. Entries can't be edited or deleted."
+    >
       <form
         aria-label="Filters"
         className="flex flex-wrap items-end gap-3 text-sm"
@@ -180,7 +175,10 @@ function AuditLogPage() {
 
       {logs.error && <ErrorBanner>{errorMessage(logs.error)}</ErrorBanner>}
 
-      <section aria-label="Audit entries" className="rounded-md border border-border bg-card">
+      <section
+        aria-label="Audit entries"
+        className="overflow-x-auto rounded-md border border-border bg-card *:min-w-220"
+      >
         <div className="grid grid-cols-[160px_160px_220px_1fr_120px] gap-3 border-b border-border px-4 py-2 font-mono text-[11px] tracking-[0.06em] text-muted-foreground uppercase">
           <span>Time</span>
           <span>Who</span>
@@ -207,6 +205,6 @@ function AuditLogPage() {
           {logs.isFetchingNextPage ? "Loading…" : "Load more"}
         </Button>
       )}
-    </div>
+    </Page>
   );
 }

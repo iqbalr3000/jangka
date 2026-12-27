@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { z } from "zod";
 import { DocTypeBadge } from "@/components/documents/doc-type-badge";
 import { ErrorBanner } from "@/components/error-banner";
+import { Page } from "@/components/page";
 import { Snippet } from "@/components/snippet";
 import { Input } from "@/components/ui/input";
 import { errorMessage } from "@/lib/form-errors";
@@ -42,8 +43,7 @@ function SearchPage() {
 
   const items = results.data?.items ?? [];
   return (
-    <div className="flex flex-col gap-5 px-10 pt-7 pb-10">
-      <h1 className="text-2xl font-semibold tracking-[-0.02em]">Search</h1>
+    <Page title="Search">
       <div className="flex flex-wrap items-center gap-3">
         <Input
           aria-label="Search documents"
@@ -93,9 +93,9 @@ function SearchPage() {
                 params={{ documentId: item.id }}
                 className="flex flex-col gap-1 px-4 py-3 hover:bg-secondary"
               >
-                <span className="flex items-center gap-2 text-sm">
+                <span className="flex flex-wrap items-center gap-2 text-sm">
                   <DocTypeBadge docType={item.docType} />
-                  <span className="font-medium">{item.title}</span>
+                  <span className="min-w-0 truncate font-medium">{item.title}</span>
                   <span className="text-xs text-muted-foreground">
                     {item.collectionName} · {statusLabels[item.status]} · {timeAgo(item.updatedAt)}
                   </span>
@@ -113,6 +113,6 @@ function SearchPage() {
           ))}
         </ol>
       )}
-    </div>
+    </Page>
   );
 }

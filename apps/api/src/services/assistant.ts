@@ -30,7 +30,12 @@ import { definitionOf } from "./templates";
 
 type Db = Database | Transaction;
 
-export type ResolvedLlm = { provider: LLMProvider; kind: ProviderKind; model: string };
+export type ResolvedLlm = {
+  provider: LLMProvider;
+  kind: ProviderKind;
+  model: string;
+  contextWindow?: number;
+};
 
 /** The instance default provider + model, or `409 llm_not_configured`. */
 export async function resolveLlm(
@@ -38,14 +43,19 @@ export async function resolveLlm(
   config: AppConfig,
   factory: ProviderFactory,
 ): Promise<ResolvedLlm> {
-  const { providerId, model } = await defaultProvider(db);
+  const { providerId, model, contextWindow } = await defaultProvider(db);
   const [row] = providerId
     ? await db.select().from(llmProviders).where(eq(llmProviders.id, providerId))
     : [];
   if (!row?.enabled || !model) {
     throw new AppError("llm_not_configured", 409, "Add an LLM provider to start drafting");
   }
-  return { provider: factory(storedConfig(row, config.masterKey)), kind: row.kind, model };
+  return {
+    provider: factory(storedConfig(row, config.masterKey)),
+    kind: row.kind,
+    model,
+    ...(contextWindow !== null && { contextWindow }),
+  };
 }
 
 /** One generation per document at a time (single-instance app, like the rate limiter). */

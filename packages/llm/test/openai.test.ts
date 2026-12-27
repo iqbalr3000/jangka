@@ -60,6 +60,30 @@ describe("openai streamText", () => {
     expect(body.stream_options).toEqual({ include_usage: true });
   });
 
+  it.each([
+    ["length", "truncated"],
+    ["content_filter", "refused"],
+  ])("ends a stream that finished with %s as %s, keeping text and usage", async (reason, code) => {
+    const last = chunk("");
+    stub.handle(() => ({
+      sse: [
+        { data: chunk("Half") },
+        { data: { ...last, choices: [{ index: 0, delta: {}, finish_reason: reason }] } },
+        { data: chunk(null, { prompt_tokens: 9, completion_tokens: 2, total_tokens: 11 }) },
+      ],
+      done: "[DONE]",
+    }));
+
+    const events = await collect(provider().streamText(req));
+
+    expect(events[0]).toEqual({ type: "text", delta: "Half" });
+    expect(events.at(-1)).toMatchObject({
+      type: "error",
+      error: { code },
+      usage: { inputTokens: 9, outputTokens: 2 },
+    });
+  });
+
   it("maps a 401 echoing the key to a normalized auth error", async () => {
     stub.handle(() => ({
       status: 401,
@@ -96,6 +120,13 @@ describe("openai streamText", () => {
 describe("openai generateObject", () => {
   const schema = z.object({ title: z.string(), note: z.string().optional() });
 
+  it("tells running out of time apart from a stop", async () => {
+    stub.handle(() => ({ json: completion("{}"), delayMs: 1000 }));
+    await expect(
+      provider().generateObject(req, schema, AbortSignal.timeout(20)),
+    ).rejects.toMatchObject({ code: "timeout" });
+  });
+
   it("uses strict json_schema and drops nulls for optional fields", async () => {
     stub.handle(() => ({ json: completion(JSON.stringify({ title: "PRD", note: null })) }));
     await expect(provider().generateObject(req, schema)).resolves.toEqual({ title: "PRD" });
@@ -121,6 +152,18 @@ describe("openai generateObject", () => {
     const usage: unknown[] = [];
     await provider().generateObject({ ...req, onUsage: (u) => usage.push(u) }, schema);
     expect(usage).toEqual([{ inputTokens: 30, outputTokens: 7 }]);
+  });
+
+  it("doesn't retry structured output that was cut off", async () => {
+    const reply = completion('{"title":');
+    stub.handle(() => ({
+      json: { ...reply, choices: reply.choices.map((c) => ({ ...c, finish_reason: "length" })) },
+    }));
+
+    await expect(provider().generateObject(req, schema)).rejects.toMatchObject({
+      code: "truncated",
+    });
+    expect(stub.requests).toHaveLength(1);
   });
 
   it("retries when the content isn't valid JSON", async () => {

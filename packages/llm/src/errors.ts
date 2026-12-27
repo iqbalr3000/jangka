@@ -6,6 +6,9 @@ export const llmErrorCodes = [
   "invalid_request",
   "provider_down",
   "aborted",
+  "timeout",
+  "truncated",
+  "refused",
 ] as const;
 export type LLMErrorCode = (typeof llmErrorCodes)[number];
 
@@ -27,6 +30,12 @@ function normalizedMessage(code: LLMErrorCode, retryAfterSeconds?: number): stri
       return "The provider is unreachable or returned an error";
     case "aborted":
       return "Request cancelled";
+    case "timeout":
+      return "The model took too long to answer. Try again, or pick a faster one";
+    case "truncated":
+      return "The model stopped before it finished. Ask for something shorter, or pick another model";
+    case "refused":
+      return "The model declined this request. Rephrase it, or pick another model";
   }
 }
 
@@ -68,13 +77,18 @@ export function fromHttp(
   return new LLMError("invalid_request");
 }
 
+/** `AbortSignal.timeout` ran out, as opposed to someone pressing Stop. */
+function isTimeout(signal: AbortSignal): boolean {
+  return signal.reason instanceof DOMException && signal.reason.name === "TimeoutError";
+}
+
 /** Aborts win over whatever error the SDK raised while cancelling. */
 export function toLLMError(
   error: unknown,
   signal: AbortSignal | undefined,
   classify: (error: unknown) => LLMError | undefined,
 ): LLMError {
-  if (signal?.aborted) return new LLMError("aborted");
+  if (signal?.aborted) return new LLMError(isTimeout(signal) ? "timeout" : "aborted");
   if (error instanceof LLMError) return error;
   return classify(error) ?? new LLMError("provider_down");
 }

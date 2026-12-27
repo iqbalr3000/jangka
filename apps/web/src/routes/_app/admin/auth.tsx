@@ -8,6 +8,7 @@ import { AuthProviderDialog } from "@/components/admin/auth-provider-dialog";
 import { LoginSettingsCard } from "@/components/admin/login-settings-card";
 import { ErrorBanner } from "@/components/error-banner";
 import { LoadingRows } from "@/components/loading-rows";
+import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -75,21 +76,15 @@ function AuthenticationPage() {
   const error = providers.error ?? test.error ?? setEnabled.error;
 
   return (
-    <div className="flex flex-col gap-6 px-10 pt-7 pb-10">
-      <header className="flex items-end gap-3">
-        <div className="flex flex-1 flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">Admin</span>
-          <h1 className="text-2xl font-semibold tracking-[-0.02em]">Authentication</h1>
-          <p className="max-w-[620px] text-sm text-muted-foreground">
-            Let people sign in with Google or any OpenID Connect provider. Client secrets are
-            encrypted at rest and never shown again.
-          </p>
-        </div>
-        <Button size="sm" onClick={() => setDialog("new")} disabled={!providers.data}>
-          + Add provider
+    <Page
+      title="Authentication"
+      description="Let people sign in with Google or any OpenID Connect provider. Client secrets are encrypted at rest and never shown again."
+      actions={
+        <Button onClick={() => setDialog("new")} disabled={!providers.data}>
+          Add provider
         </Button>
-      </header>
-
+      }
+    >
       {error && <ErrorBanner>{errorMessage(error)}</ErrorBanner>}
       {test.isSuccess && (
         <p role="status" className="text-sm text-status-complete">
@@ -161,7 +156,7 @@ function AuthenticationPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </Page>
   );
 }
 

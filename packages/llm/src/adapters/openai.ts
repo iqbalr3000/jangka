@@ -33,6 +33,22 @@ function classify(error: unknown): LLMError | undefined {
   return undefined;
 }
 
+function unfinished(finishReason: string | null | undefined): LLMError | undefined {
+  if (finishReason === "length") return new LLMError("truncated");
+  if (finishReason === "content_filter") return new LLMError("refused");
+  return undefined;
+}
+
+function contentOf(completion: OpenAI.Chat.Completions.ChatCompletion): string {
+  const choice = completion.choices[0];
+  const failure = choice?.message.refusal
+    ? new LLMError("refused")
+    : unfinished(choice?.finish_reason);
+  if (failure) throw failure;
+
+  return choice?.message.content ?? "";
+}
+
 /** OpenAI, OpenRouter, and any OpenAI-compatible endpoint (Ollama, vLLM, gateways). */
 export function openAICompatibleProvider(config: ProviderConfig): LLMProvider {
   const openRouter = config.kind === "openrouter";
@@ -78,7 +94,7 @@ export function openAICompatibleProvider(config: ProviderConfig): LLMProvider {
         { signal },
       );
       reportUsage(req, completion.usage);
-      return stripNullOptionals(parseJson(completion.choices[0]?.message.content ?? ""), schema);
+      return stripNullOptionals(parseJson(contentOf(completion)), schema);
     } catch (error) {
       // Some OpenRouter models reject response_format: fall back to the schema in the prompt.
       if (!(openRouter && error instanceof OpenAI.APIError && error.status === 400)) {
@@ -91,7 +107,7 @@ export function openAICompatibleProvider(config: ProviderConfig): LLMProvider {
         signal,
       });
       reportUsage(req, completion.usage);
-      return extractJson(completion.choices[0]?.message.content ?? "");
+      return extractJson(contentOf(completion));
     } catch (error) {
       throw toLLMError(error, signal, classify);
     }
@@ -100,6 +116,8 @@ export function openAICompatibleProvider(config: ProviderConfig): LLMProvider {
   return {
     async *streamText(req, signal): AsyncIterable<StreamEvent> {
       const usage = { inputTokens: 0, outputTokens: 0 };
+      let finishReason: string | null = null;
+
       try {
         const stream = await client.chat.completions.create(
           { ...base(req), stream: true, stream_options: { include_usage: true } },
@@ -108,16 +126,17 @@ export function openAICompatibleProvider(config: ProviderConfig): LLMProvider {
         for await (const chunk of stream) {
           const delta = chunk.choices[0]?.delta.content;
           if (delta) yield { type: "text", delta };
+          finishReason = chunk.choices[0]?.finish_reason ?? finishReason;
           if (chunk.usage) {
             usage.inputTokens = chunk.usage.prompt_tokens;
             usage.outputTokens = chunk.usage.completion_tokens;
           }
         }
         // SDK streams end quietly when aborted instead of throwing.
-        if (signal?.aborted) yield { type: "error", error: new LLMError("aborted") };
-        else yield { type: "done", usage };
+        const error = signal?.aborted ? new LLMError("aborted") : unfinished(finishReason);
+        yield error ? { type: "error", error, usage } : { type: "done", usage };
       } catch (error) {
-        yield { type: "error", error: toLLMError(error, signal, classify) };
+        yield { type: "error", error: toLLMError(error, signal, classify), usage };
       }
     },
 

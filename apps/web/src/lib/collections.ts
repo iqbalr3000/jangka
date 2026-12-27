@@ -37,6 +37,18 @@ export const collectionDocumentsQuery = (id: string) =>
     getNextPageParam: (page) => page.nextCursor,
   });
 
+const PREVIEW_SIZE = 5;
+
+/** The newest few documents of a collection, for the sidebar tree. */
+export const collectionPreviewQuery = (id: string) =>
+  queryOptions({
+    queryKey: [...collectionsKey, "preview", id],
+    queryFn: () =>
+      apiFetch(`/collections/${id}/documents?limit=${PREVIEW_SIZE}`, {
+        schema: collectionDocumentList,
+      }),
+  });
+
 export const personalCollectionQuery = queryOptions({
   queryKey: [...collectionsKey, "personal"],
   queryFn: () => apiFetch("/collections/personal", { schema: collectionDetail }),
@@ -48,6 +60,8 @@ export const archivedCollectionsQuery = queryOptions({
 });
 
 export const ROOT_NAME = "Our documents";
+/** The API's id for documents and collections outside any collection. */
+export const ROOT_ID = "root";
 
 export const levelLabels: Record<Level, string> = {
   edit: "Edit",
@@ -110,9 +124,16 @@ export type DestinationOption = {
   id: string | null;
   label: string;
   depth: number;
-  /** Inside a personal tree (grants don't apply there). */
-  personal: boolean;
+  /** Whose personal tree it is in (grants don't apply there); null for shared collections. */
+  personalOwnerId: string | null;
 };
+
+/** Who can open a document filed there, in words. Admins can open every collection. */
+export function visibilityText(destination: DestinationOption, userId: string): string {
+  if (destination.personalOwnerId === userId) return "Only you and admins can see it.";
+  if (destination.personalOwnerId) return "Only its owner and admins can see it.";
+  return `People with access to ${destination.label} can see it.`;
+}
 
 /**
  * Collections the user can edit, as an indented list (root first when editable).
@@ -127,23 +148,23 @@ export function editableDestinations(
   const excluded = excludeId ? subtreeIds(items, excludeId) : new Set<string>();
   const byParent = childrenByParent(items);
   const options: DestinationOption[] = rootEditable
-    ? [{ id: null, label: ROOT_NAME, depth: 0, personal: false }]
+    ? [{ id: null, label: ROOT_NAME, depth: 0, personalOwnerId: null }]
     : [];
-  const walk = (parentId: string | null, depth: number, personal: boolean) => {
+  const walk = (parentId: string | null, depth: number, treeOwnerId: string | null) => {
     for (const item of byParent.get(parentId) ?? []) {
       if (excluded.has(item.id)) continue;
-      const inPersonal = personal || item.personalOwnerId !== null;
+      const personalOwnerId = treeOwnerId ?? item.personalOwnerId;
       if (item.level === "edit") {
         options.push({
           id: item.id,
           label: collectionLabel(item, userId),
           depth,
-          personal: inPersonal,
+          personalOwnerId,
         });
       }
-      walk(item.id, depth + 1, inPersonal);
+      walk(item.id, depth + 1, personalOwnerId);
     }
   };
-  walk(null, rootEditable ? 1 : 0, false);
+  walk(null, rootEditable ? 1 : 0, null);
   return options;
 }

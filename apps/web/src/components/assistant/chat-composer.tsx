@@ -1,5 +1,5 @@
 import type { Section } from "@jangka/shared/document";
-import { type KeyboardEvent, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { modKeyLabel } from "@/lib/keyboard";
 import { cn } from "@/lib/utils";
@@ -9,7 +9,15 @@ type ChatComposerProps = {
   value: string;
   onChange: (value: string) => void;
   running: boolean;
-  disabled: boolean;
+  placeholder: string;
+  /** Room for a first description instead of one line. */
+  tall?: boolean;
+  focusOnOpen?: boolean;
+  /** One line above the input: what is ready, what is missing. */
+  summary?: ReactNode;
+  /** Buttons beside Send. */
+  actions?: ReactNode;
+  sendIsPrimary: boolean;
   onSend: (message: string) => void;
   onStop: () => void;
 };
@@ -26,7 +34,12 @@ export function ChatComposer({
   value,
   onChange,
   running,
-  disabled,
+  placeholder,
+  tall = false,
+  focusOnOpen = false,
+  summary,
+  actions,
+  sendIsPrimary,
   onSend,
   onStop,
 }: ChatComposerProps) {
@@ -38,6 +51,10 @@ export function ChatComposer({
     query === null
       ? []
       : sections.filter((s) => s.title.toLowerCase().startsWith(query.toLowerCase())).slice(0, 6);
+
+  useEffect(() => {
+    if (focusOnOpen) input.current?.focus();
+  }, [focusOnOpen]);
 
   function insert(title: string) {
     const before = value.slice(0, caret).replace(/@[^@\n]*$/, `@${title} `);
@@ -51,7 +68,7 @@ export function ChatComposer({
   }
 
   function submit() {
-    if (running || disabled || value.trim() === "") return;
+    if (running || value.trim() === "") return;
     onSend(value.trim());
     onChange("");
   }
@@ -82,12 +99,12 @@ export function ChatComposer({
   }
 
   return (
-    <div className="relative border-t border-border p-3">
+    <div className="relative rounded-[10px] border border-border-strong bg-card shadow-float focus-within:border-primary">
       {suggestions.length > 0 && (
         <div
           role="listbox"
           aria-label="Sections"
-          className="absolute right-3 bottom-full left-3 mb-1 flex flex-col rounded-md border border-border bg-popover py-1 text-[13px] shadow-float"
+          className="absolute inset-x-0 bottom-full z-10 mb-1 flex flex-col rounded-md border border-border bg-popover py-1 text-[13px] shadow-float"
         >
           {suggestions.map((s, i) => (
             <button
@@ -108,13 +125,17 @@ export function ChatComposer({
           ))}
         </div>
       )}
+      {summary && (
+        <p className="px-4 pt-3 text-[13px] text-muted-foreground" role="status">
+          {summary}
+        </p>
+      )}
       <textarea
         ref={input}
         aria-label="Message the assistant"
         value={value}
-        disabled={disabled}
-        rows={3}
-        placeholder="Type a reply… @ to mention a section"
+        rows={tall ? 4 : 1}
+        placeholder={placeholder}
         onChange={(event) => {
           onChange(event.target.value);
           setCaret(event.target.selectionStart);
@@ -122,17 +143,27 @@ export function ChatComposer({
         }}
         onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
         onKeyDown={onKeyDown}
-        className="block w-full resize-none rounded-sm border border-input bg-card px-3 py-2 text-[13px] outline-none focus:border-ring disabled:opacity-60"
+        className={cn(
+          "field-sizing-content block max-h-60 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-base leading-normal outline-none placeholder:text-muted-foreground",
+          tall && "min-h-28",
+        )}
       />
-      <div className="mt-2 flex items-center justify-between">
-        <span className="text-[11px] text-muted-foreground">{modKeyLabel}↵ send · Esc stop</span>
+      <div className="flex flex-wrap items-center justify-end gap-2 px-3 pt-1 pb-3">
+        <span className="mr-auto hidden pl-1 text-[13px] text-muted-foreground sm:inline">
+          {modKeyLabel}↵ to send
+        </span>
+        {!running && actions}
         {running ? (
-          <Button size="sm" variant="outline" onClick={onStop}>
-            ■ Stop
+          <Button variant="outline" onClick={onStop}>
+            Stop
           </Button>
         ) : (
-          <Button size="sm" onClick={submit} disabled={disabled || value.trim() === ""}>
-            ↑ Send
+          <Button
+            variant={sendIsPrimary ? "default" : "outline"}
+            onClick={submit}
+            disabled={value.trim() === ""}
+          >
+            Send
           </Button>
         )}
       </div>

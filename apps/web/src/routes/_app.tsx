@@ -25,7 +25,7 @@ function AppLayout() {
   const inAdmin = useRouterState({ select: (s) => s.location.pathname.startsWith("/admin") });
 
   return (
-    <AppShell user={me.user} org={me.org} section={inAdmin ? "admin" : "documents"}>
+    <AppShell user={me.user} section={inAdmin ? "admin" : "documents"}>
       <Outlet />
     </AppShell>
   );

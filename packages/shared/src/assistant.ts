@@ -48,6 +48,8 @@ export const chatRequest = z.object({ message: z.string().trim().min(1).max(8000
 export const draftRequest = z.object({
   /** Omitted = every empty section. */
   sections: z.array(sectionKey).min(1).max(50).optional(),
+  /** Leave sections that have text by the time it is their turn; without it, `sections` are replaced. */
+  onlyEmpty: z.boolean().optional(),
   /** Draft even when required sections lack coverage (those stay empty). */
   force: z.boolean().optional(),
   /** Assess coverage from the source document first, then draft every empty section. */
@@ -80,14 +82,19 @@ export const assistantEvent = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("section_skipped"),
     key: z.string(),
-    reason: z.literal("missing_coverage"),
+    /** `cut_off`: the model hit its limit before writing any text. */
+    reason: z.enum(["missing_coverage", "cut_off"]),
   }),
+  /** Not drafted: it already has text, written after the client last looked. */
+  z.object({ type: z.literal("section_kept"), section }),
   z.object({ type: z.literal("section_conflict"), key: z.string() }),
   /** Replaces the streamed revision text (e.g. after diagrams were fixed). */
   z.object({ type: z.literal("proposal"), sectionKey: z.string(), markdown: z.string() }),
   /** One section of a multi-section update is final (after diagram checks). */
   z.object({ type: z.literal("proposal_ready"), sectionKey: z.string(), markdown: z.string() }),
   z.object({ type: z.literal("coverage"), state: interviewState }),
+  /** The reply is saved, but the sections couldn't be assessed. */
+  z.object({ type: z.literal("coverage_failed"), message: z.string() }),
   z.object({
     type: z.literal("done"),
     usage: z.object({ inputTokens: z.number(), outputTokens: z.number() }),

@@ -1,11 +1,11 @@
-import type { AssistantEvent } from "@jangka/shared/assistant";
+import { type AssistantEvent, interviewState } from "@jangka/shared/assistant";
 import type { Section } from "@jangka/shared/document";
 import { notifyManager, type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useSyncExternalStore } from "react";
-import { ApiError } from "./api";
+import { ApiError, apiFetch } from "./api";
 import { chatQuery, streamAssistant } from "./assistant";
 import { collectionsKey } from "./collections";
-import { applySavedSection } from "./documents";
+import { applySavedSection, documentQuery } from "./documents";
 import { errorMessage } from "./form-errors";
 
 export type Proposal = {
@@ -28,6 +28,8 @@ type AssistantState = {
   running: Kind | null;
   /** The last chat reply is saved; its coverage is still being assessed. */
   coverageUpdating: boolean;
+  /** Why the last coverage check failed; the conversation itself is saved. */
+  coverageError: string | null;
   pendingUser: string | null;
   reply: string | null;
   /** Id of the latest chat reply, live or saved; the panel animates that message. */
@@ -46,6 +48,7 @@ type AssistantState = {
 const initialState: AssistantState = {
   running: null,
   coverageUpdating: false,
+  coverageError: null,
   pendingUser: null,
   reply: null,
   replyId: null,
@@ -119,6 +122,7 @@ export function createAssistantStore(documentId: string, queryClient: QueryClien
     set({
       running: kind,
       coverageUpdating: false,
+      coverageError: null,
       referenceCount: 0,
       notice: null,
       stopped: null,
@@ -150,6 +154,8 @@ export function createAssistantStore(documentId: string, queryClient: QueryClien
             queryClient.setQueryData(chatKey, (current) =>
               current ? { ...current, state: event.state } : current,
             );
+          } else if (event.type === "coverage_failed") {
+            set({ coverageError: event.message });
           }
           onEvent(event);
         },
@@ -207,17 +213,50 @@ export function createAssistantStore(documentId: string, queryClient: QueryClien
     );
   }
 
-  function draftSections(options: {
-    sections?: string[];
-    force?: boolean;
-    fromSource?: boolean;
-    targets: string[];
-  }) {
-    set({ draft: { targets: options.targets, current: null, finished: [] } });
+  /** Assesses the saved conversation again, without a new message. */
+  async function retryCoverage() {
+    if (controller) return;
+    const id = ++runId;
+    const abort = new AbortController();
+    // Like the check after a reply: a new message replaces it and runs its own.
+    controller = abort;
+    coverageOnly = true;
+    set({ coverageUpdating: true, coverageError: null });
+    let error: string | null = null;
+    try {
+      const assessed = await apiFetch(`/documents/${documentId}/coverage`, {
+        method: "POST",
+        schema: interviewState,
+        signal: abort.signal,
+      });
+      if (runId !== id) return;
+      queryClient.setQueryData(chatKey, (current) =>
+        current ? { ...current, state: assessed } : current,
+      );
+    } catch (cause) {
+      if (!abort.signal.aborted) error = errorMessage(cause);
+    } finally {
+      if (runId === id) {
+        controller = null;
+        coverageOnly = false;
+        set({ coverageUpdating: false, coverageError: error });
+      }
+    }
+  }
+
+  /**
+   * `empty` and `source` leave sections that have text by their turn, so a retry never replaces
+   * what was written since; only `replace` (a redraft someone asked for) does.
+   */
+  function draftSections(options: { mode: "empty" | "source" | "replace"; targets: string[] }) {
+    const { mode, targets } = options;
+    set({ draft: { targets, current: null, finished: [] } });
     void run(
       "draft",
       `/documents/${documentId}/draft`,
-      { sections: options.sections, force: options.force, fromSource: options.fromSource },
+      mode === "source"
+        ? { fromSource: true }
+        : { sections: targets, onlyEmpty: mode === "empty", force: true },
       (event) => {
         if (event.type === "section_start") {
           set((s) => ({
@@ -239,10 +278,26 @@ export function createAssistantStore(documentId: string, queryClient: QueryClien
               streaming: rest,
             };
           });
+        } else if (event.type === "section_kept") {
+          const { key, revision } = event.section;
+          const shown = queryClient
+            .getQueryData(documentQuery(documentId).queryKey)
+            ?.sections.find((s) => s.key === key);
+          // Someone else's text; what this page already shows may have newer unsaved edits.
+          if (revision > (shown?.revision ?? -1)) replaceSection(event.section);
+          set((s) => ({ draft: s.draft && { ...s.draft, finished: [...s.draft.finished, key] } }));
         } else if (event.type === "section_skipped" || event.type === "section_conflict") {
-          set((s) => ({
-            draft: s.draft && { ...s.draft, finished: [...s.draft.finished, event.key] },
-          }));
+          set((s) => {
+            const { [event.key]: _ended, ...streaming } = s.streaming;
+            return {
+              draft: s.draft && {
+                ...s.draft,
+                current: null,
+                finished: [...s.draft.finished, event.key],
+              },
+              streaming,
+            };
+          });
           if (event.type === "section_conflict") {
             set({
               notice: {
@@ -346,6 +401,7 @@ export function createAssistantStore(documentId: string, queryClient: QueryClien
     getSnapshot: () => state,
     actions: {
       sendChat,
+      retryCoverage,
       draftSections,
       revise,
       proposeUpdates,

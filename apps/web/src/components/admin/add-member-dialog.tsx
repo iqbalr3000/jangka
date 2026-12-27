@@ -65,7 +65,7 @@ export function AddMemberDialog({ groupId, groupName, memberIds }: AddMemberDial
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
-        <Button size="sm">Add member</Button>
+        <Button>Add member</Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-[440px]">
         <DialogHeader>

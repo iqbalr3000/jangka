@@ -33,6 +33,7 @@ export function escapeHtml(text: string): string {
 }
 
 const MARK_ORDER: Mark["type"][] = ["link", "bold", "italic", "code"];
+const REQUIREMENT_CODE = /\b(?:BR|FR|NFR|TR)-\d{3,}\b/g;
 
 function inline(nodes: InlineNode[] = []): string {
   return nodes
@@ -41,7 +42,7 @@ function inline(nodes: InlineNode[] = []): string {
       const marks = [...(node.marks ?? [])].sort(
         (a, b) => MARK_ORDER.indexOf(b.type) - MARK_ORDER.indexOf(a.type),
       );
-      let out = escapeHtml(node.text);
+      let out = escapeHtml(node.text).replace(REQUIREMENT_CODE, '<span class="code">$&</span>');
       for (const mark of marks) {
         if (mark.type === "code") out = `<code>${out}</code>`;
         else if (mark.type === "bold") out = `<strong>${out}</strong>`;
@@ -179,7 +180,9 @@ th { background: #ecece9; font-weight: 600; }
 tbody tr:nth-child(even) td { background: #f4f4f2; }
 th p, td p { margin: 0; }
 figure { margin: 10pt 0 12pt; text-align: center; break-inside: avoid; }
-figure svg { max-width: 100%; height: auto; }
+/* A4 minus margins is 257mm: room for the section heading above and the caption below. */
+figure svg { max-width: 100%; height: auto; max-height: 215mm; }
+.code { white-space: nowrap; }
 figcaption { margin-top: 6pt; font-size: 9pt; color: #5c5c58; }
 .mono { font-family: "JetBrains Mono Variable", ui-monospace, monospace; font-size: 9pt; white-space: nowrap; }
 .appendix { break-before: page; }

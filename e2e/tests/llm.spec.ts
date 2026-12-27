@@ -8,7 +8,7 @@ test("an admin connects a provider and picks the default model", async ({ browse
   await admin.getByRole("link", { name: "Set up LLM" }).click();
   await expect(admin.getByRole("heading", { name: "LLM providers" })).toBeVisible();
 
-  await admin.getByRole("button", { name: "+ Add provider" }).click();
+  await admin.getByRole("button", { name: "Add provider" }).click();
   await admin.getByText("Fake (testing)", { exact: true }).click();
   await expect(admin.getByRole("radio", { name: "Fake (testing)" })).toBeChecked();
   await admin.getByRole("button", { name: "Continue" }).click();
@@ -32,6 +32,6 @@ test("an admin connects a provider and picks the default model", async ({ browse
   await expect(providers).not.toContainText("fake-key");
 
   await admin.goto("/");
-  await expect(admin.getByRole("heading", { name: "Our documents" })).toBeVisible();
+  await expect(admin.getByRole("heading", { name: "Home" })).toBeVisible();
   await expect(banner).toHaveCount(0);
 });

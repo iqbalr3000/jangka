@@ -4,6 +4,7 @@ import { retiredSectionTitle } from "@jangka/templates";
 import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { requireAuth } from "../lib/session";
+import { readableSnippet } from "../lib/snippet";
 import { zValidate } from "../lib/validate";
 import { loadAccess, ROOT_NAME } from "../services/access";
 import { escapeLike, stemmedQuery } from "../services/search-query";
@@ -126,7 +127,7 @@ export function searchRoutes({ db, searchFuzzy }: RouteDeps) {
               ),
             )
         : [];
-    const snippets = new Map(headlines.map((h) => [h.documentId, h.snippet]));
+    const snippets = new Map(headlines.map((h) => [h.documentId, readableSnippet(h.snippet)]));
 
     const templateIds = [...new Set(ordered.map((r) => r.templateId))];
     const templateRows = templateIds.length

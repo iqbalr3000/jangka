@@ -44,6 +44,7 @@ import {
 const PAGE = { width: 11906, height: 16838, margin: 1134 };
 const CONTENT_WIDTH = PAGE.width - 2 * PAGE.margin;
 const MAX_IMAGE_PX = 605; // 16 cm at 96 dpi
+const MAX_IMAGE_HEIGHT_PX = 812; // 21.5 cm at 96 dpi
 const FONT = "Inter";
 const MONO = "JetBrains Mono";
 const MUTED = "5C5C58";
@@ -124,9 +125,9 @@ function diagram(source: string, ctx: Context): Child[] {
       ...codeLines(source),
     ];
   }
-  // Rendered at 2x: halve to get the intended size, then fit the page width.
+  // Rendered at 2x: halve to get the intended size, then fit the page.
   const { width, height } = pngSize(result.png);
-  const scale = Math.min(1, MAX_IMAGE_PX / (width / 2));
+  const scale = Math.min(1, MAX_IMAGE_PX / (width / 2), MAX_IMAGE_HEIGHT_PX / (height / 2));
   return [
     new Paragraph({
       alignment: AlignmentType.CENTER,

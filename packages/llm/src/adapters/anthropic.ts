@@ -1,7 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { transformJSONSchema } from "@anthropic-ai/sdk/lib/transform-json-schema";
 import type { z } from "zod";
 import { fromHttp, LLMError, toLLMError } from "../errors";
-import { generateWithRetry } from "../structured";
+import { generateWithRetry, parseJson } from "../structured";
 import type {
   ChatRequest,
   JsonSchema,
@@ -11,13 +12,22 @@ import type {
   StreamEvent,
 } from "../types";
 
-const DEFAULT_MAX_TOKENS = 8192;
-const TOOL_NAME = "respond";
+// Thinking counts toward the limit. Above ~21k the SDK refuses requests that don't stream.
+const STREAM_MAX_TOKENS = 32_000;
+const OBJECT_MAX_TOKENS = 16_000;
 
 function classify(error: unknown): LLMError | undefined {
   if (error instanceof Anthropic.APIUserAbortError) return new LLMError("aborted");
   if (error instanceof Anthropic.APIError)
     return fromHttp(error.status, error.message, error.headers);
+  return undefined;
+}
+
+function unfinished(stopReason: string | null): LLMError | undefined {
+  if (stopReason === "max_tokens" || stopReason === "model_context_window_exceeded") {
+    return new LLMError("truncated");
+  }
+  if (stopReason === "refusal") return new LLMError("refused");
   return undefined;
 }
 
@@ -28,9 +38,9 @@ export function anthropicProvider(config: ProviderConfig): LLMProvider {
     maxRetries: config.maxRetries ?? 2,
   });
 
-  const base = (req: ChatRequest) => ({
+  const base = (req: ChatRequest, defaultMaxTokens: number) => ({
     model: req.model,
-    max_tokens: req.maxTokens ?? DEFAULT_MAX_TOKENS,
+    max_tokens: req.maxTokens ?? defaultMaxTokens,
     messages: req.messages,
     ...(req.system !== undefined && { system: req.system }),
     ...(req.temperature !== undefined && { temperature: req.temperature }),
@@ -40,15 +50,8 @@ export function anthropicProvider(config: ProviderConfig): LLMProvider {
     try {
       const message = await client.messages.create(
         {
-          ...base(req),
-          tools: [
-            {
-              name: TOOL_NAME,
-              description: "Return the result.",
-              input_schema: { ...schema, type: "object" },
-            },
-          ],
-          tool_choice: { type: "tool", name: TOOL_NAME },
+          ...base(req, OBJECT_MAX_TOKENS),
+          output_config: { format: { type: "json_schema", schema: transformJSONSchema(schema) } },
         },
         { signal },
       );
@@ -56,8 +59,12 @@ export function anthropicProvider(config: ProviderConfig): LLMProvider {
         inputTokens: message.usage.input_tokens,
         outputTokens: message.usage.output_tokens,
       });
-      const block = message.content.find((b) => b.type === "tool_use");
-      return block?.type === "tool_use" ? block.input : undefined;
+
+      const failure = unfinished(message.stop_reason);
+      if (failure) throw failure;
+
+      const block = message.content.find((b) => b.type === "text");
+      return parseJson(block?.text ?? "");
     } catch (error) {
       throw toLLMError(error, signal, classify);
     }
@@ -66,8 +73,13 @@ export function anthropicProvider(config: ProviderConfig): LLMProvider {
   return {
     async *streamText(req, signal): AsyncIterable<StreamEvent> {
       const usage = { inputTokens: 0, outputTokens: 0 };
+      let stopReason: string | null = null;
+
       try {
-        const stream = await client.messages.create({ ...base(req), stream: true }, { signal });
+        const stream = await client.messages.create(
+          { ...base(req, STREAM_MAX_TOKENS), stream: true },
+          { signal },
+        );
         for await (const event of stream) {
           if (event.type === "message_start") {
             usage.inputTokens = event.message.usage.input_tokens;
@@ -75,13 +87,14 @@ export function anthropicProvider(config: ProviderConfig): LLMProvider {
             yield { type: "text", delta: event.delta.text };
           } else if (event.type === "message_delta") {
             usage.outputTokens = event.usage.output_tokens;
+            stopReason = event.delta.stop_reason;
           }
         }
         // SDK streams end quietly when aborted instead of throwing.
-        if (signal?.aborted) yield { type: "error", error: new LLMError("aborted") };
-        else yield { type: "done", usage };
+        const error = signal?.aborted ? new LLMError("aborted") : unfinished(stopReason);
+        yield error ? { type: "error", error, usage } : { type: "done", usage };
       } catch (error) {
-        yield { type: "error", error: toLLMError(error, signal, classify) };
+        yield { type: "error", error: toLLMError(error, signal, classify), usage };
       }
     },
 
@@ -101,7 +114,11 @@ export function anthropicProvider(config: ProviderConfig): LLMProvider {
       try {
         const models: ModelInfo[] = [];
         for await (const model of client.models.list({ limit: 100 }, { signal })) {
-          models.push({ id: model.id, label: model.display_name });
+          models.push({
+            id: model.id,
+            label: model.display_name,
+            ...(model.max_input_tokens && { contextWindow: model.max_input_tokens }),
+          });
         }
         return models;
       } catch (error) {

@@ -53,6 +53,9 @@ const reasonLabels: Record<LLMErrorReason, string> = {
   invalid_request: "Request rejected",
   provider_down: "Unreachable",
   aborted: "Cancelled",
+  timeout: "Too slow",
+  truncated: "Answer cut off",
+  refused: "Request declined",
 };
 
 export function providerStatus(provider: LLMProviderView): ProviderStatus {

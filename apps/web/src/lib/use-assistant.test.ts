@@ -87,6 +87,18 @@ describe("chat", () => {
     });
   });
 
+  it("reports a failed coverage check until the next message", async () => {
+    store.actions.sendChat("First");
+    stream(0).emit({ type: "reply_done", messageId: "m1" });
+    stream(0).emit({ type: "coverage_failed", message: "The provider is overloaded." });
+    stream(0).end();
+    await vi.waitFor(() => expect(state().coverageUpdating).toBe(false));
+    expect(state().coverageError).toBe("The provider is overloaded.");
+
+    store.actions.sendChat("Second");
+    expect(state().coverageError).toBeNull();
+  });
+
   it("keeps a stopped reply's text until the saved copy arrives", async () => {
     store.actions.sendChat("Explain the flow");
     stream(0).emit({ type: "message_start", messageId: "m1" });
@@ -94,6 +106,61 @@ describe("chat", () => {
     store.actions.stop();
     await vi.waitFor(() => expect(state().running).toBeNull());
     expect(state().stopped).toEqual({ id: "m1", content: "First the user" });
+  });
+});
+
+describe("draft", () => {
+  it("a retry still protects sections written since the first try", async () => {
+    store.actions.draftSections({ mode: "empty", targets: ["overview", "goals"] });
+    expect(stream(0).body).toMatchObject({ sections: ["overview", "goals"], onlyEmpty: true });
+    stream(0).emit({ type: "error", code: "provider_down", message: "Down" });
+    stream(0).end();
+    await vi.waitFor(() => expect(state().notice?.retry).toBeDefined());
+
+    state().notice?.retry?.();
+
+    expect(stream(1).body).toMatchObject({ onlyEmpty: true });
+  });
+
+  it("only a redraft may replace text", () => {
+    store.actions.draftSections({ mode: "replace", targets: ["goals"] });
+    expect(stream(0).body).toMatchObject({ sections: ["goals"], onlyEmpty: false });
+  });
+
+  it("a section that ends without text leaves no preview behind", () => {
+    store.actions.draftSections({ mode: "empty", targets: ["overview", "goals"] });
+    stream(0).emit({ type: "section_start", key: "overview" });
+    stream(0).emit({ type: "section_skipped", key: "overview", reason: "cut_off" });
+    expect(state().streaming).toEqual({});
+    expect(state().draft).toMatchObject({ current: null, finished: ["overview"] });
+  });
+});
+
+describe("retrying coverage", () => {
+  const assessed = (key: string) => ({
+    sections: [{ key, coverage: "covered" as const, note: "" }],
+    openQuestions: [],
+    readyToDraft: true,
+    suggestions: [],
+  });
+
+  it("a late result can't replace what a newer message started", async () => {
+    let answer: (response: Response) => void = () => {};
+    vi.stubGlobal("fetch", () => new Promise<Response>((resolve) => (answer = resolve)));
+    const client = new QueryClient();
+    client.setQueryData(["documents", "doc-1", "chat"], { messages: [], state: assessed("new") });
+    store = createAssistantStore("doc-1", client);
+
+    const retry = store.actions.retryCoverage();
+    store.actions.sendChat("Newer");
+    answer(Response.json(assessed("old")));
+    await retry;
+    vi.unstubAllGlobals();
+
+    expect(client.getQueryData(["documents", "doc-1", "chat"])).toMatchObject({
+      state: assessed("new"),
+    });
+    expect(state()).toMatchObject({ running: "chat", coverageError: null });
   });
 });
 

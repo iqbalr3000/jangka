@@ -1,30 +1,27 @@
-import type { Completeness } from "@jangka/shared/document";
-import { completenessLabels } from "@/lib/documents";
+import type { RailMark } from "@/lib/drafting";
 import { cn } from "@/lib/utils";
 
-const glyphs: Record<Completeness, string> = { empty: "○", partial: "◐", complete: "●" };
-const colors: Record<Completeness, string> = {
+const glyphs: Record<RailMark, string> = {
+  empty: "○",
+  partial: "◐",
+  complete: "●",
+  drafting: "●",
+  queued: "○",
+};
+const colors: Record<RailMark, string> = {
   empty: "text-status-empty",
   partial: "text-status-partial",
   complete: "text-status-complete",
+  drafting: "text-primary",
+  queued: "text-primary",
 };
 
-/** ○ ◐ ●; never color alone: `withLabel` adds the word, otherwise it's in the accessible name. */
-export function SectionStatusIcon({
-  completeness,
-  withLabel = false,
-}: {
-  completeness: Completeness;
-  withLabel?: boolean;
-}) {
+/** ○ ◐ ●; `label` says it in words, because color and shape alone don't. */
+export function SectionStatusIcon({ mark, label }: { mark: RailMark; label: string }) {
   return (
-    <span className={cn("inline-flex items-center gap-1 text-xs", colors[completeness])}>
-      <span aria-hidden>{glyphs[completeness]}</span>
-      {withLabel ? (
-        <span>{completenessLabels[completeness]}</span>
-      ) : (
-        <span className="sr-only">{completenessLabels[completeness]}</span>
-      )}
+    <span className={cn("inline-flex text-xs", colors[mark])}>
+      <span aria-hidden>{glyphs[mark]}</span>
+      <span className="sr-only">{label}:</span>
     </span>
   );
 }

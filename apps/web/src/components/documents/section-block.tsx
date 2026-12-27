@@ -2,7 +2,7 @@ import { toMarkdown } from "@jangka/export";
 import type { DocNode, Section } from "@jangka/shared/document";
 import type { CommentAnchor } from "@jangka/shared/review";
 import { MoreHorizontal } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -17,8 +17,7 @@ import type { ChipIndex } from "@/lib/requirement-chips";
 import type { Proposal } from "@/lib/use-assistant";
 import { cn } from "@/lib/utils";
 import { ReviseProposal } from "./revise-proposal";
-import { type SaveState, SectionEditor } from "./section-editor";
-import { SectionStatusIcon } from "./section-status-icon";
+import { type SaveState, SectionEditor, type SectionEditorHandle } from "./section-editor";
 import { StreamingSection } from "./streaming-section";
 
 type SectionBlockProps = {
@@ -28,6 +27,8 @@ type SectionBlockProps = {
   editable: boolean;
   /** Assistant actions available (edit access, LLM configured, nothing running). */
   canGenerate: boolean;
+  /** The conversation covers this section, so a draft would write something. */
+  draftable: boolean;
   queued: boolean;
   streaming: string | undefined;
   proposal: Proposal | undefined;
@@ -38,6 +39,8 @@ type SectionBlockProps = {
   onSaveState: (key: string, state: SaveState) => void;
   onRevise: (instruction: string) => void;
   onDraft: () => void;
+  /** Drafts an unfinished section again, without asking. */
+  onDraftAgain: () => void;
   onAccept: () => void;
   onDiscard: () => void;
   onEdit: () => void;
@@ -51,12 +54,34 @@ type SectionBlockProps = {
   onCommentOnText: (anchor: CommentAnchor) => void;
 };
 
+const actionClass =
+  "rounded-sm px-1.5 py-1 text-[13px] text-muted-foreground hover:bg-secondary hover:text-foreground";
+const quietClass =
+  "pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100 focus-visible:opacity-100";
+
+/** Shown only when the section needs attention. */
+function statusOf({ section, streaming, queued }: SectionBlockProps) {
+  if (streaming !== undefined) return { text: "Drafting…", className: "text-primary" };
+  if (queued) return { text: "Queued", className: "text-muted-foreground" };
+  if (section.cutOff) return { text: "Incomplete", className: "text-status-partial" };
+  if (section.completeness === "empty") {
+    return { text: "Empty", className: "text-muted-foreground" };
+  }
+  if (section.completeness === "partial") {
+    return { text: "Needs more detail", className: "text-status-partial" };
+  }
+  return null;
+}
+
 export function SectionBlock(props: SectionBlockProps) {
   const { section, streaming, proposal } = props;
   const [revising, setRevising] = useState(false);
   const [instruction, setInstruction] = useState("");
+  const editor = useRef<SectionEditorHandle>(null);
   const anchor = sectionAnchor(section.key);
   const empty = section.completeness === "empty";
+  const status = statusOf(props);
+  const idle = props.canGenerate && !section.retired && !proposal && streaming === undefined;
 
   function submitRevise(event: FormEvent) {
     event.preventDefault();
@@ -72,7 +97,7 @@ export function SectionBlock(props: SectionBlockProps) {
       aria-labelledby={`${anchor}-title`}
       className="group flex scroll-mt-6 flex-col gap-3"
     >
-      <div className="flex min-h-8 items-center gap-3">
+      <div className="relative flex min-h-8 flex-wrap items-center gap-x-2.5 gap-y-1">
         <h2 id={`${anchor}-title`} className="text-xl font-semibold tracking-[-0.01em]">
           {section.title}
         </h2>
@@ -83,63 +108,79 @@ export function SectionBlock(props: SectionBlockProps) {
           >
             Removed from template
           </span>
-        ) : streaming !== undefined ? (
-          <span className="text-xs text-primary">Drafting…</span>
-        ) : props.queued ? (
-          <span className="text-xs text-muted-foreground">Queued</span>
         ) : (
-          <SectionStatusIcon completeness={section.completeness} withLabel />
-        )}
-        <span className="flex-1" />
-        <button
-          type="button"
-          onClick={props.onComments}
-          className={cn(
-            "rounded-sm px-1.5 py-0.5 text-xs hover:bg-secondary",
-            props.openComments > 0
-              ? "text-status-partial"
-              : "text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100",
-          )}
-          aria-label={
-            props.openComments > 0
-              ? `${props.openComments} open comments on ${section.title}`
-              : `Comment on ${section.title}`
-          }
-        >
-          💬{props.openComments > 0 ? ` ${props.openComments}` : ""}
-        </button>
-        <button
-          type="button"
-          onClick={props.onHistory}
-          className="rounded-sm px-1.5 py-0.5 text-xs text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-secondary focus-visible:opacity-100"
-          aria-label={`History of ${section.title}`}
-        >
-          History
-        </button>
-        {props.canGenerate && !section.retired && !proposal && streaming === undefined && (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              className="flex size-7 items-center justify-center rounded-sm text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-secondary focus-visible:opacity-100"
-              aria-label={`Assistant actions for ${section.title}`}
+          status && (
+            <span
+              className={cn(
+                "text-[13px] pointer-fine:group-hover:opacity-0 pointer-fine:group-focus-within:opacity-0",
+                status.className,
+              )}
             >
-              <MoreHorizontal className="size-4" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="text-[13px]">
-              <DropdownMenuItem disabled={empty} onSelect={() => setRevising(true)}>
-                ⟳ Revise…
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={props.onDraft}>
-                {empty ? "Draft this section" : "Redraft this section…"}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+              {status.text}
+            </span>
+          )
         )}
+        {/* With a mouse the actions float over the heading, so hidden ones never take a line. */}
+        <span className="ml-auto flex items-center gap-1 rounded-sm pl-2 group-focus-within:bg-card group-hover:bg-card pointer-fine:absolute pointer-fine:top-0 pointer-fine:right-0">
+          <button
+            type="button"
+            onClick={props.onComments}
+            className={cn(
+              actionClass,
+              props.openComments > 0
+                ? "order-last text-status-partial hover:text-status-partial"
+                : quietClass,
+            )}
+            aria-label={
+              props.openComments > 0
+                ? `${props.openComments} open comments on ${section.title}`
+                : `Comment on ${section.title}`
+            }
+          >
+            {props.openComments > 0
+              ? `${props.openComments} comment${props.openComments === 1 ? "" : "s"}`
+              : "Comment"}
+          </button>
+          <button
+            type="button"
+            onClick={props.onHistory}
+            className={cn(actionClass, quietClass)}
+            aria-label={`History of ${section.title}`}
+          >
+            History
+          </button>
+          {idle && !empty && (
+            <button
+              type="button"
+              onClick={() => setRevising(true)}
+              className={cn(actionClass, quietClass)}
+              aria-label={`Revise ${section.title}`}
+            >
+              Revise
+            </button>
+          )}
+          {idle && props.draftable && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                className={cn(actionClass, quietClass, "flex size-7 items-center justify-center")}
+                aria-label={`Assistant actions for ${section.title}`}
+              >
+                <MoreHorizontal className="size-4 shrink-0" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="text-[13px]">
+                <DropdownMenuItem onSelect={props.onDraft}>
+                  {empty ? "Draft this section" : "Redraft this section…"}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </span>
       </div>
 
-      {revising && (
+      {revising && idle && (
         <form onSubmit={submitRevise} className="flex gap-2">
           <Input
-            aria-label={`Revise ${section.title}`}
+            aria-label={`What to change in ${section.title}`}
             autoFocus
             placeholder="e.g. Make every requirement measurable"
             value={instruction}
@@ -154,6 +195,20 @@ export function SectionBlock(props: SectionBlockProps) {
             Cancel
           </Button>
         </form>
+      )}
+
+      {section.cutOff && idle && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-status-partial px-3 py-2 text-[13px]">
+          <span className="min-w-0 flex-1 basis-60">
+            The AI stopped before finishing this section.
+          </span>
+          <Button size="sm" variant="outline" onClick={props.onDraftAgain}>
+            Draft again
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => editor.current?.save()}>
+            Keep as is
+          </Button>
+        </div>
       )}
 
       {proposal && (
@@ -185,6 +240,7 @@ export function SectionBlock(props: SectionBlockProps) {
         !proposal && (
           <>
             <SectionEditor
+              ref={editor}
               documentId={props.documentId}
               section={section}
               editable={props.editable}
@@ -195,13 +251,13 @@ export function SectionBlock(props: SectionBlockProps) {
               anchors={props.anchors}
               onCommentOnText={props.onCommentOnText}
             />
-            {empty && props.canGenerate && (
+            {empty && idle && (
               <button
                 type="button"
                 onClick={props.onAsk}
                 className="self-start text-[13px] text-primary hover:underline"
               >
-                Ask me about this
+                Ask the assistant about this
               </button>
             )}
           </>

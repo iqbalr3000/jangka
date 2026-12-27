@@ -5,6 +5,7 @@ import { type ReactNode, useState } from "react";
 import { UsageDailyChart } from "@/components/admin/usage-daily-chart";
 import { ErrorBanner } from "@/components/error-banner";
 import { LoadingRows } from "@/components/loading-rows";
+import { Page } from "@/components/page";
 import { Label } from "@/components/ui/label";
 import { errorMessage } from "@/lib/form-errors";
 import { kindLabels } from "@/lib/llm";
@@ -29,17 +30,11 @@ function UsagePage() {
   const report = usage.data;
 
   return (
-    <div className="flex flex-col gap-6 px-10 pt-7 pb-10">
-      <header className="flex items-end gap-3">
-        <div className="flex flex-1 flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">Admin</span>
-          <h1 className="text-2xl font-semibold tracking-[-0.02em]">Usage</h1>
-          <p className="max-w-[620px] text-sm text-muted-foreground">
-            Tokens sent to and received from LLM providers. Every assistant call is counted,
-            including coverage checks and diagram fixes.
-          </p>
-        </div>
-        <div className="flex flex-col gap-1.5">
+    <Page
+      title="Usage"
+      description="Tokens sent to and received from LLM providers. Every assistant call is counted, including coverage checks and diagram fixes."
+      actions={
+        <>
           <Label htmlFor="usage-period" className="text-[13px] font-medium">
             Period
           </Label>
@@ -47,7 +42,7 @@ function UsagePage() {
             id="usage-period"
             value={period}
             onChange={(event) => setPeriod(usagePeriod.parse(event.target.value))}
-            className="h-8 rounded-sm border border-input bg-card px-2 text-sm"
+            className="h-9 rounded-sm border border-input bg-card px-2 text-sm"
           >
             {usagePeriod.options.map((p) => (
               <option key={p} value={p}>
@@ -55,9 +50,9 @@ function UsagePage() {
               </option>
             ))}
           </select>
-        </div>
-      </header>
-
+        </>
+      }
+    >
       {usage.error && <ErrorBanner>{errorMessage(usage.error)}</ErrorBanner>}
       {usage.isPending && <LoadingRows />}
 
@@ -135,7 +130,7 @@ function UsagePage() {
           </div>
         </>
       )}
-    </div>
+    </Page>
   );
 }
 
@@ -152,37 +147,41 @@ function Stat({ label, value }: { label: string; value: string }) {
 function Breakdown({ title, rows }: { title: string; rows: Row[] }) {
   const max = Math.max(1, ...rows.map((r) => r.inputTokens + r.outputTokens));
   return (
-    <section aria-label={title} className="flex flex-col gap-2">
+    <section aria-label={title} className="flex min-w-0 flex-col gap-2">
       <h2 className="text-sm font-medium">{title}</h2>
-      <table className="w-full rounded-md border border-border bg-card text-[13px]">
-        <thead className="text-left text-xs text-muted-foreground">
-          <tr className="border-b border-border">
-            <th className="px-3 py-2 font-normal">Name</th>
-            <th className="px-3 py-2 text-right font-normal">Requests</th>
-            <th className="px-3 py-2 text-right font-normal">Input</th>
-            <th className="px-3 py-2 text-right font-normal">Output</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.key} className="border-b border-border last:border-b-0">
-              <td className="px-3 py-2">
-                <div className="flex min-w-0 flex-col gap-1">
-                  <span className="truncate">{r.label}</span>
-                  <span
-                    className="h-1 rounded-full bg-chart-input"
-                    style={{ width: `${((r.inputTokens + r.outputTokens) / max) * 100}%` }}
-                    aria-hidden
-                  />
-                </div>
-              </td>
-              <td className="px-3 py-2 text-right tabular-nums">{r.requests.toLocaleString()}</td>
-              <td className="px-3 py-2 text-right tabular-nums">{formatTokens(r.inputTokens)}</td>
-              <td className="px-3 py-2 text-right tabular-nums">{formatTokens(r.outputTokens)}</td>
+      <div className="overflow-x-auto rounded-md border border-border bg-card">
+        <table className="w-full text-[13px]">
+          <thead className="text-left text-xs text-muted-foreground">
+            <tr className="border-b border-border">
+              <th className="px-3 py-2 font-normal">Name</th>
+              <th className="px-3 py-2 text-right font-normal">Requests</th>
+              <th className="px-3 py-2 text-right font-normal">Input</th>
+              <th className="px-3 py-2 text-right font-normal">Output</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.key} className="border-b border-border last:border-b-0">
+                <td className="px-3 py-2">
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <span className="truncate">{r.label}</span>
+                    <span
+                      className="h-1 rounded-full bg-chart-input"
+                      style={{ width: `${((r.inputTokens + r.outputTokens) / max) * 100}%` }}
+                      aria-hidden
+                    />
+                  </div>
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums">{r.requests.toLocaleString()}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{formatTokens(r.inputTokens)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">
+                  {formatTokens(r.outputTokens)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }

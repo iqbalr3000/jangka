@@ -1,9 +1,4 @@
-import {
-  type Completeness,
-  documentDetail,
-  documentList,
-  type Section,
-} from "@jangka/shared/document";
+import { documentDetail, documentList, type Section } from "@jangka/shared/document";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { apiFetch } from "./api";
 import { versionsKey } from "./history";
@@ -24,18 +19,14 @@ export const documentsOfTypeQuery = (docType: "brd" | "prd" | "tsd") =>
     queryFn: () => apiFetch(`/documents?docType=${docType}&limit=200`, { schema: documentList }),
   });
 
-export const completenessLabels: Record<Completeness, string> = {
-  empty: "Empty",
-  partial: "Partial",
-  complete: "Complete",
-};
+const RECENT_DOCUMENTS = 8;
 
-/** "7 of 12 complete · 2 partial" */
-export function completenessSummary(sections: Pick<Section, "completeness">[]): string {
-  const complete = sections.filter((s) => s.completeness === "complete").length;
-  const partial = sections.filter((s) => s.completeness === "partial").length;
-  return `${complete} of ${sections.length} complete${partial ? ` · ${partial} partial` : ""}`;
-}
+/** The documents changed last that the user can view, whoever changed them. */
+export const recentDocumentsQuery = queryOptions({
+  queryKey: [...documentsKey, "recent"],
+  queryFn: () => apiFetch(`/documents?limit=${RECENT_DOCUMENTS}`, { schema: documentList }),
+  staleTime: 0,
+});
 
 export const sectionAnchor = (key: string) => `section-${key}`;
 

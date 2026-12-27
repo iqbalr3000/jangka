@@ -1,15 +1,12 @@
+import { PageBar } from "@/components/page";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export function DocumentSkeleton() {
   return (
     <div role="status" aria-label="Loading document" className="flex h-full flex-col">
-      <div className="flex items-center gap-3 border-b border-border px-4 py-2.5">
-        <Skeleton className="h-4 w-48" />
-        <span className="flex-1" />
-        <Skeleton className="h-8 w-20" />
-      </div>
+      <PageBar title={<Skeleton className="h-4 w-48" />} />
       <div className="flex min-h-0 flex-1">
-        <div className="hidden w-14 flex-col gap-3 border-r border-border px-3 py-5 lg:flex xl:w-[220px]">
+        <div className="hidden w-58 shrink-0 flex-col gap-4 border-r border-border px-5 py-5 lg:flex">
           {Array.from({ length: 8 }, (_, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders
             <Skeleton key={i} className="h-4" />

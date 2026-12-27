@@ -1,7 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
-import { ADMIN, signIn } from "../session";
+import { ADMIN, openActivity, send, signIn } from "../session";
 
-const panel = (page: Page) => page.getByRole("complementary", { name: "Assistant" });
 const sidebar = (page: Page) => page.getByRole("navigation", { name: "Main" });
 const saveStatus = (page: Page) => page.getByRole("status").filter({ hasText: /Sav|Conflict/ });
 
@@ -19,21 +18,17 @@ test("an upstream change flags the PRD; chat references other documents", async 
   // The PRD's trace flags the requirements citing BR-001.
   await sidebar(page).getByRole("link", { name: "Platform" }).click();
   await page.getByRole("link", { name: /Refund PRD/ }).click();
-  await panel(page).getByRole("tab", { name: "trace" }).click();
-  await expect(panel(page)).toContainText(/\d+ needs? review/);
-  const fr = panel(page)
-    .getByRole("listitem")
-    .filter({ hasText: /^FR-001/ });
+  const panel = await openActivity(page, "trace");
+  await expect(panel).toContainText(/\d+ needs? review/);
+  const fr = panel.getByRole("listitem").filter({ hasText: /^FR-001/ });
   await expect(fr).toContainText("Needs review: upstream changed");
   await expect(fr.getByRole("link", { name: "BR-001 · changed" })).toBeVisible();
   await fr.getByRole("button", { name: "Mark reviewed" }).click();
   await expect(fr).not.toContainText("Needs review");
 
   // Chat draws on another viewable document (the TSD) and says so.
-  await panel(page).getByRole("tab", { name: "chat" }).click();
-  const composer = page.getByRole("textbox", { name: "Message the assistant" });
-  await composer.fill("How is the refund queue handled? Fake requirement details please.");
-  await composer.press("ControlOrMeta+Enter");
-  await expect(panel(page).getByText("Referenced:").last()).toBeVisible({ timeout: 15_000 });
-  await expect(panel(page)).toContainText("TSD Refund TSD");
+  await openActivity(page, "chat");
+  await send(page, "How is the refund queue handled? Fake requirement details please.");
+  await expect(panel.getByText("Referenced:").last()).toBeVisible({ timeout: 15_000 });
+  await expect(panel).toContainText("TSD Refund TSD");
 });

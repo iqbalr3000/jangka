@@ -7,3 +7,8 @@ allowBuilds:
   # Dev-only scripts, not needed at runtime.
   "@google/genai": false
   protobufjs: false
+# Patched versions of transitive packages (advisories found 2026-12-27).
+overrides:
+  ws: ^8.23.4
+  dompurify: ^3.5.2
+  es-toolkit: ^1.54.0

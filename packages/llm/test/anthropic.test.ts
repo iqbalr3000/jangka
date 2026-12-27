@@ -82,6 +82,44 @@ describe("anthropic streamText", () => {
     expect(stub.requests[0]?.body).toMatchObject({ system: "Be brief", stream: true });
   });
 
+  it.each([
+    ["max_tokens", "truncated"],
+    ["model_context_window_exceeded", "truncated"],
+    ["refusal", "refused"],
+  ])("ends a stream that stopped with %s as %s, keeping text and usage", async (stop, code) => {
+    stub.handle(() => ({
+      sse: [
+        { event: "message_start", data: { type: "message_start", message: message([]) } },
+        {
+          event: "content_block_delta",
+          data: {
+            type: "content_block_delta",
+            index: 0,
+            delta: { type: "text_delta", text: "Half" },
+          },
+        },
+        {
+          event: "message_delta",
+          data: {
+            type: "message_delta",
+            delta: { stop_reason: stop, stop_sequence: null },
+            usage: { output_tokens: 7 },
+          },
+        },
+        { event: "message_stop", data: { type: "message_stop" } },
+      ],
+    }));
+
+    const events = await collect(provider().streamText(req));
+
+    expect(events[0]).toEqual({ type: "text", delta: "Half" });
+    expect(events.at(-1)).toMatchObject({
+      type: "error",
+      error: { code },
+      usage: { inputTokens: 12, outputTokens: 7 },
+    });
+  });
+
   it("yields a normalized error event instead of throwing", async () => {
     stub.handle(() => ({ status: 401, json: errorBody(`invalid x-api-key ${SECRET_KEY}`) }));
     const events = await collect(provider().streamText(req));
@@ -151,30 +189,54 @@ describe("anthropic error mapping", () => {
 describe("anthropic generateObject", () => {
   const schema = z.object({ title: z.string(), tags: z.array(z.string()) });
 
-  it("forces a tool call with the JSON schema and returns its input", async () => {
-    stub.handle(() => ({
-      json: message([
-        { type: "tool_use", id: "t1", name: "respond", input: { title: "PRD", tags: ["a"] } },
-      ]),
-    }));
+  const jsonReply = (value: unknown) => message([{ type: "text", text: JSON.stringify(value) }]);
+
+  it("asks for JSON output and never forces a tool, which newer models reject", async () => {
+    stub.handle(() => ({ json: jsonReply({ title: "PRD", tags: ["a"] }) }));
+
     await expect(provider().generateObject(req, schema)).resolves.toEqual({
       title: "PRD",
       tags: ["a"],
     });
+
     const body = stub.requests[0]?.body as {
-      tools: { name: string; input_schema: { properties: object } }[];
-      tool_choice: unknown;
+      output_config: { format: { type: string; schema: { properties: object } } };
     };
-    expect(body.tool_choice).toEqual({ type: "tool", name: "respond" });
-    expect(Object.keys(body.tools[0]?.input_schema.properties ?? {})).toEqual(["title", "tags"]);
+    expect(body).not.toHaveProperty("tool_choice");
+    expect(body).not.toHaveProperty("tools");
+    expect(body.output_config.format.type).toBe("json_schema");
+    expect(Object.keys(body.output_config.format.schema.properties)).toEqual(["title", "tags"]);
+  });
+
+  it("keeps array limits the API rejects out of the schema keywords", async () => {
+    stub.handle(() => ({ json: jsonReply({ items: [] }) }));
+
+    await provider().generateObject(req, z.object({ items: z.array(z.string()).max(3) }));
+
+    const body = stub.requests[0]?.body as {
+      output_config: { format: { schema: { properties: { items: object } } } };
+    };
+    expect(body.output_config.format.schema.properties.items).not.toHaveProperty("maxItems");
+  });
+
+  it.each([
+    ["max_tokens", "truncated"],
+    ["model_context_window_exceeded", "truncated"],
+    ["refusal", "refused"],
+  ])("stops at once when the output ends with %s", async (stopReason, code) => {
+    stub.handle(() => ({
+      json: { ...message([{ type: "text", text: '{"title":' }]), stop_reason: stopReason },
+    }));
+
+    await expect(provider().generateObject(req, schema)).rejects.toMatchObject({ code });
+    expect(stub.requests).toHaveLength(1);
   });
 
   it("retries with the validation error, then succeeds", async () => {
     let call = 0;
     stub.handle(() => {
       call++;
-      const input = call === 1 ? { title: 42 } : { title: "ok", tags: [] };
-      return { json: message([{ type: "tool_use", id: "t", name: "respond", input }]) };
+      return { json: jsonReply(call === 1 ? { title: 42 } : { title: "ok", tags: [] }) };
     });
     const usage: unknown[] = [];
     await expect(
@@ -190,9 +252,7 @@ describe("anthropic generateObject", () => {
   });
 
   it("gives up with invalid_output after 2 retries", async () => {
-    stub.handle(() => ({
-      json: message([{ type: "tool_use", id: "t", name: "respond", input: { nope: true } }]),
-    }));
+    stub.handle(() => ({ json: jsonReply({ nope: true }) }));
     await expect(provider().generateObject(req, schema)).rejects.toMatchObject({
       code: "invalid_output",
     });
@@ -210,6 +270,7 @@ describe("anthropic models", () => {
             display_name: "Claude A",
             type: "model",
             created_at: "2026-01-01T00:00:00Z",
+            max_input_tokens: 1_000_000,
           },
         ],
         has_more: false,
@@ -217,7 +278,9 @@ describe("anthropic models", () => {
         last_id: "claude-a",
       },
     }));
-    await expect(provider().listModels()).resolves.toEqual([{ id: "claude-a", label: "Claude A" }]);
+    await expect(provider().listModels()).resolves.toEqual([
+      { id: "claude-a", label: "Claude A", contextWindow: 1_000_000 },
+    ]);
     expect(stub.requests[0]?.path).toMatch(/^\/v1\/models/);
   });
 });

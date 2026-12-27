@@ -18,7 +18,7 @@ export const statusLabels = {
 } as const;
 
 export const transitionLabels = {
-  draft: { in_review: "Request review" },
-  in_review: { approved: "Approve", draft: "Back to draft" },
+  draft: { in_review: "Send for review" },
+  in_review: { approved: "Approve document", draft: "Back to draft" },
   approved: { draft: "Reopen" },
 } as const;

@@ -92,3 +92,27 @@ export async function collect<T>(iterable: AsyncIterable<T>): Promise<T[]> {
 }
 
 export const SECRET_KEY = "sk-test-SECRET-abcdefghijklmnop1234";
+
+/** An OpenAI-like server: lists the models, and answers a structured call with `answer`. */
+export function openAIStub(
+  models: { id: string; context_length?: number }[],
+  answer = '{"ok":true}',
+) {
+  return ({ method }: StubRequest): StubResponse => {
+    if (method === "GET") {
+      const data = models.map((m) => ({ ...m, object: "model", created: 1, owned_by: "x" }));
+      return { json: { object: "list", data } };
+    }
+    return {
+      json: {
+        id: "c",
+        object: "chat.completion",
+        created: 1,
+        model: "x",
+        choices: [
+          { index: 0, message: { role: "assistant", content: answer }, finish_reason: "stop" },
+        ],
+      },
+    };
+  };
+}

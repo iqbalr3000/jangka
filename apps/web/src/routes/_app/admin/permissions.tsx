@@ -11,6 +11,7 @@ import { AccessCheckDialog } from "@/components/admin/access-check-dialog";
 import { PermissionMatrix } from "@/components/admin/permission-matrix";
 import { ErrorBanner } from "@/components/error-banner";
 import { LoadingRows } from "@/components/loading-rows";
+import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api";
 import { collectionsKey } from "@/lib/collections";
@@ -61,19 +62,12 @@ function PermissionsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6 px-10 pt-7 pb-28">
-      <header className="flex items-end gap-3">
-        <div className="flex flex-1 flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">Admin</span>
-          <h1 className="text-2xl font-semibold tracking-[-0.02em]">Permissions</h1>
-          <p className="max-w-[620px] text-sm text-muted-foreground">
-            Who can view or edit each collection. Sub-collections inherit from their parent until
-            you set them explicitly. Personal collections are always private.
-          </p>
-        </div>
-        <AccessCheckDialog />
-      </header>
-
+    <Page
+      title="Permissions"
+      description="Who can view or edit each collection. Sub-collections inherit from their parent until you set them explicitly. Personal collections are always private."
+      actions={<AccessCheckDialog />}
+      className="pb-28"
+    >
       {(graph.error ?? save.error) && (
         <ErrorBanner>{errorMessage(graph.error ?? save.error)}</ErrorBanner>
       )}
@@ -89,7 +83,7 @@ function PermissionsPage() {
           onSave={() => save.mutate([...staged.values()])}
         />
       )}
-    </div>
+    </Page>
   );
 }
 

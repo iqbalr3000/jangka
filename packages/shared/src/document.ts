@@ -207,6 +207,12 @@ export const section = z.object({
   position: z.number(),
   content: docContent,
   completeness,
+  /** What a draft still misses, from the assistant's check; empty after any other edit. */
+  completenessNote: z.string(),
+  /** The model stopped before finishing this draft. */
+  cutOff: z.boolean(),
+  /** What the template asks for, shown while the section is empty. */
+  question: z.string().nullable(),
   revision: z.number(),
   updatedAt: z.string(),
   updatedBy: userRef.nullable(),

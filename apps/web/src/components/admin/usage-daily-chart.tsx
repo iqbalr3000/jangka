@@ -22,7 +22,7 @@ export function UsageDailyChart({ daily }: { daily: UsageReport["daily"] }) {
   // Centered over the bar, clamped to the chart, measured before paint.
   useLayoutEffect(() => {
     if (!hover || !plot.current || !tip.current) return;
-    const width = tip.current.offsetWidth;
+    const width = Math.ceil(tip.current.getBoundingClientRect().width);
     const room = Math.max(0, plot.current.clientWidth - width);
     setLeft(Math.min(Math.max(hover.center - width / 2, 0), room));
   }, [hover]);

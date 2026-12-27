@@ -68,9 +68,7 @@ export function AccessCheckDialog() {
       }}
     >
       <DialogTrigger asChild>
-        <Button size="sm" variant="outline">
-          Check a user's access
-        </Button>
+        <Button variant="outline">Check a user's access</Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-[560px]">
         <DialogHeader>

@@ -19,7 +19,7 @@ import {
   type Section,
 } from "@jangka/shared/document";
 import { AppError } from "@jangka/shared/errors";
-import { retiredSectionTitle, UPSTREAM_DOC_TYPE } from "@jangka/templates";
+import { retiredSectionTitle, type TemplateSection, UPSTREAM_DOC_TYPE } from "@jangka/templates";
 import { and, asc, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { type AccessData, isHidden, resolveDocLevel } from "./access";
@@ -268,7 +268,7 @@ async function allSections(db: Db, row: DocumentRow): Promise<Section[]> {
 
 function sectionView(
   section: SectionRow,
-  meta: { title: string; required: boolean; expectsDiagram?: string } | undefined,
+  meta: TemplateSection | undefined,
   updatedByName: string | null,
 ): Section {
   return {
@@ -279,6 +279,9 @@ function sectionView(
     position: section.position,
     content: docContent.parse(section.content),
     completeness: section.completeness,
+    completenessNote: section.completenessNote,
+    cutOff: section.cutOff,
+    question: meta?.interviewHints[0] ?? null,
     revision: section.revision,
     updatedAt: section.updatedAt.toISOString(),
     updatedBy:
@@ -313,6 +316,8 @@ type SaveInput = {
   source?: "human" | "llm";
   /** From the assistant's completeness check; human saves derive it from the content. */
   completeness?: Completeness;
+  completenessNote?: string;
+  cutOff?: boolean;
   /** Restoring an older version: always a new version, marked with the revision it came from. */
   restoredFromRevision?: number;
 };
@@ -388,6 +393,8 @@ export async function saveSection(
         completeness: isBlankDoc(input.content)
           ? "empty"
           : (input.completeness ?? completenessOf(input.content)),
+        completenessNote: input.completenessNote ?? "",
+        cutOff: input.cutOff ?? false,
         revision: nextRevision,
         updatedBy: input.userId,
         // Database clock, like the default timestamps it's compared with.

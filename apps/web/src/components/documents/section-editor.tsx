@@ -7,7 +7,15 @@ import {
 } from "@jangka/shared/document";
 import type { CommentAnchor } from "@jangka/shared/review";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Ref,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { ApiError, apiFetch } from "@/lib/api";
 import { type AnchoredThreads, commentAnchorsKey } from "@/lib/comment-anchors-extension";
@@ -24,8 +32,8 @@ import { CommentBubble } from "./comment-bubble";
 import { FormatMenu } from "./format-menu";
 
 const AUTOSAVE_MS = 1500;
-// Read-only wording matches the PDF/DOCX export.
-const PLACEHOLDER = { editable: "Not enough information yet.", readOnly: "Not yet specified." };
+// Same wording as the PDF/DOCX export.
+const READ_ONLY_PLACEHOLDER = "Not yet specified.";
 
 export type SaveState = "idle" | "saving" | "saved" | "error" | "conflict";
 
@@ -41,6 +49,12 @@ type SectionEditorProps = {
   /** Open threads pointing at words in this section. */
   anchors: AnchoredThreads;
   onCommentOnText: (anchor: CommentAnchor) => void;
+  ref?: Ref<SectionEditorHandle>;
+};
+
+export type SectionEditorHandle = {
+  /** Saves what the editor shows now, changed or not. */
+  save: () => void;
 };
 
 /**
@@ -57,6 +71,7 @@ export function SectionEditor({
   chips,
   anchors,
   onCommentOnText,
+  ref,
 }: SectionEditorProps) {
   const revision = useRef(section.revision);
   const pending = useRef<DocNode | null>(null);
@@ -121,7 +136,10 @@ export function SectionEditor({
   }, [documentId, key, onSaved, report]);
 
   const editor = useEditor({
-    extensions: sectionExtensions(PLACEHOLDER),
+    extensions: sectionExtensions({
+      editable: section.question ?? "Start writing…",
+      readOnly: READ_ONLY_PLACEHOLDER,
+    }),
     content: seed ?? section.content,
     editable,
     immediatelyRender: true,
@@ -154,6 +172,17 @@ export function SectionEditor({
     },
     onBlur: () => void flush(),
   });
+
+  useImperativeHandle(ref, () => ({
+    save() {
+      // A save already on its way (leaving the editor starts one) does the job.
+      if (inFlight.current || !editor) return;
+      const parsed = docContent.safeParse(editor.getJSON());
+      if (!parsed.success) return;
+      pending.current = parsed.data;
+      void flush();
+    },
+  }));
 
   // A meta-only transaction: the document doesn't change, so nothing is saved.
   useEffect(() => {

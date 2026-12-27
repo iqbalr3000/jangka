@@ -12,6 +12,9 @@ export const llmErrorReason = z.enum([
   "invalid_request",
   "provider_down",
   "aborted",
+  "timeout",
+  "truncated",
+  "refused",
 ]);
 export type LLMErrorReason = z.infer<typeof llmErrorReason>;
 

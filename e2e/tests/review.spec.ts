@@ -1,7 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
-import { ADMIN, MEMBER, signIn } from "../session";
+import { ADMIN, MEMBER, openNewDocument, activity as panel, signIn, writeMyself } from "../session";
 
-const panel = (page: Page) => page.getByRole("complementary", { name: "Assistant" });
 /** The empty-section placeholder of a section (rendered from data-placeholder by CSS). */
 const emptyPlaceholder = (page: Page, section: string) =>
   page.getByRole("textbox", { name: section, exact: true }).locator("p.is-editor-empty");
@@ -9,12 +8,12 @@ const saveStatus = (page: Page) => page.getByRole("status").filter({ hasText: /S
 
 test("a reader comments, the editor resolves, approves, and reopens", async ({ browser }) => {
   const admin = await signIn(browser, ADMIN);
-  await admin.getByRole("button", { name: "+ New", exact: true }).click();
-  const dialog = admin.getByRole("dialog", { name: "New document" });
+  const dialog = await openNewDocument(admin);
   await dialog.getByLabel("Title").fill("Review flow");
   // Platform: the member can view it (access spec).
   await dialog.getByLabel("Collection").selectOption({ label: "Platform" });
   await dialog.getByRole("button", { name: "Create" }).click();
+  await writeMyself(admin);
   const overview = admin.getByRole("textbox", { name: "Overview", exact: true });
   await overview.click();
   await admin.keyboard.type("Self-service refunds.");
@@ -37,10 +36,8 @@ test("a reader comments, the editor resolves, approves, and reopens", async ({ b
 
   // Approving with an open thread is refused, and the dialog leads to it.
   await admin.reload();
-  await admin.getByRole("button", { name: "Status: Draft" }).click();
-  await admin.getByRole("menuitem", { name: "Request review" }).click();
-  await admin.getByRole("button", { name: "Status: In review" }).click();
-  await admin.getByRole("menuitem", { name: "Approve" }).click();
+  await admin.getByRole("button", { name: "Send for review" }).click();
+  await admin.getByRole("button", { name: "Approve document" }).click();
   const blocked = admin.getByRole("dialog", { name: "Resolve comments before approving" });
   await expect(blocked).toContainText("Overview");
   await blocked.getByRole("button", { name: "Show comments" }).click();
@@ -71,17 +68,17 @@ test("a reader comments, the editor resolves, approves, and reopens", async ({ b
   await expect(overview).toHaveAttribute("contenteditable", "true");
   await expect(emptyPlaceholder(admin, "Problem Statement")).toHaveAttribute(
     "data-placeholder",
-    "Not enough information yet.",
+    /\?$/,
   );
 });
 
 test("an @mention notifies the member, who lands on the comment", async ({ browser }) => {
   const admin = await signIn(browser, ADMIN);
-  await admin.getByRole("button", { name: "+ New", exact: true }).click();
-  const dialog = admin.getByRole("dialog", { name: "New document" });
+  const dialog = await openNewDocument(admin);
   await dialog.getByLabel("Title").fill("Mention flow");
   await dialog.getByLabel("Collection").selectOption({ label: "Platform" });
   await dialog.getByRole("button", { name: "Create" }).click();
+  await writeMyself(admin);
   await expect(admin.getByRole("textbox", { name: "Overview", exact: true })).toBeVisible();
 
   await admin.getByRole("button", { name: "Comment on Overview" }).click();
@@ -118,12 +115,12 @@ test("an @mention notifies the member, who lands on the comment", async ({ brows
 
 test("an assigned reviewer approves before the document can be approved", async ({ browser }) => {
   const admin = await signIn(browser, ADMIN);
-  await admin.getByRole("button", { name: "+ New", exact: true }).click();
-  const dialog = admin.getByRole("dialog", { name: "New document" });
+  const dialog = await openNewDocument(admin);
   await dialog.getByLabel("Title").fill("Reviewer flow");
   await dialog.getByLabel("Collection").selectOption({ label: "Platform" });
   await dialog.getByRole("button", { name: "Create" }).click();
   await expect(admin.getByLabel("Document title")).toHaveValue("Reviewer flow");
+  await writeMyself(admin);
 
   await admin.getByRole("button", { name: "Add reviewers" }).click();
   const popover = admin.getByRole("dialog", { name: "Reviewers" });
@@ -135,9 +132,9 @@ test("an assigned reviewer approves before the document can be approved", async 
   await admin.keyboard.press("Escape");
 
   await admin.getByRole("button", { name: "Status: Draft" }).click();
-  await admin.getByRole("menuitem", { name: "Request review" }).click();
+  await admin.getByRole("menuitem", { name: "Send for review" }).click();
   await admin.getByRole("button", { name: "Status: In review" }).click();
-  await admin.getByRole("menuitem", { name: "Approve" }).click();
+  await admin.getByRole("menuitem", { name: "Approve document" }).click();
   const blocked = admin.getByRole("dialog", { name: "Waiting for reviewers" });
   await expect(blocked).toContainText("Rina");
   await admin.keyboard.press("Escape");
@@ -151,10 +148,8 @@ test("an assigned reviewer approves before the document can be approved", async 
     .getByRole("link", { name: "Reviewer flow" })
     .click();
   await member.getByRole("button", { name: "Approve", exact: true }).click();
-  await expect(member.getByRole("button", { name: "Approve", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await expect(member.getByText("You approved")).toBeVisible();
+  await expect(member.getByRole("button", { name: "Approve document" })).toHaveCount(0);
   await expect(member.getByRole("link", { name: "Reviews", exact: true })).toBeVisible();
 
   await admin.reload();
@@ -187,11 +182,11 @@ async function selectWords(page: Page, section: string, words: string) {
 
 test("a viewer comments on selected words, highlighted until resolved", async ({ browser }) => {
   const admin = await signIn(browser, ADMIN);
-  await admin.getByRole("button", { name: "+ New", exact: true }).click();
-  const dialog = admin.getByRole("dialog", { name: "New document" });
+  const dialog = await openNewDocument(admin);
   await dialog.getByLabel("Title").fill("Anchor flow");
   await dialog.getByLabel("Collection").selectOption({ label: "Platform" });
   await dialog.getByRole("button", { name: "Create" }).click();
+  await writeMyself(admin);
   const overview = admin.getByRole("textbox", { name: "Overview", exact: true });
   await overview.click();
   await admin.keyboard.type("Refunds are allowed within 14 days of purchase.");
@@ -229,10 +224,10 @@ test("a viewer comments on selected words, highlighted until resolved", async ({
 
 test("autosave stops retrying when the document is approved elsewhere", async ({ browser }) => {
   const admin = await signIn(browser, ADMIN);
-  await admin.getByRole("button", { name: "+ New", exact: true }).click();
-  const dialog = admin.getByRole("dialog", { name: "New document" });
+  const dialog = await openNewDocument(admin);
   await dialog.getByLabel("Title").fill("Autosave stop");
   await dialog.getByRole("button", { name: "Create" }).click();
+  await writeMyself(admin);
   const overview = admin.getByRole("textbox", { name: "Overview", exact: true });
   await overview.click();
   await admin.keyboard.type("First draft.");

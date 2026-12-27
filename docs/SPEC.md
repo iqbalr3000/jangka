@@ -251,6 +251,9 @@ type LLMErrorCode =
   | "rate_limit"
   | "context_length"
   | "invalid_output"
+  | "truncated" // the model hit its output limit
+  | "refused"
+  | "timeout"
   | "provider_down"
   | "aborted";
 
@@ -263,14 +266,17 @@ interface LLMProvider {
 ```
 
 Structured output per provider (schema defined once in Zod, converted with `z.toJSONSchema()`):
-- Anthropic: single tool with `input_schema`, `tool_choice: { type: "tool", name }`; read `tool_use.input`.
+- Anthropic: `output_config.format` with `type: "json_schema"`; the SDK's `transformJSONSchema` drops unsupported
+  keywords. No forced `tool_choice`: newer models reject it.
 - OpenAI: `response_format: { type: "json_schema", strict: true }`; adapter transforms schema
   (all properties required, optional → nullable, `additionalProperties: false`).
 - Gemini: `responseMimeType: "application/json"` + response schema; adapter strips unsupported keywords.
 - OpenRouter: try `response_format`; if the model rejects it, fall back to prompt-embedded schema + JSON extraction.
 - **Always** `schema.safeParse()` the result; on failure retry up to 2 times with the Zod error message appended.
 
-All SDK errors are mapped to `LLMError`. Adapters never log request bodies containing keys.
+All SDK errors are mapped to `LLMError`, and so is a stop reason that means the output is incomplete. Adapters never log
+request bodies containing keys. Saving a default model first makes one small structured call with it, so a model that
+can't do the job is refused, and stores its context window for the budget below.
 
 ### 6.2 Generation pipelines
 
@@ -283,13 +289,15 @@ All SDK errors are mapped to `LLMError`. Adapters never log request bodies conta
   { sections: { key: string; coverage: "missing" | "partial" | "covered"; notes: string }[];
     openQuestions: string[]; readyToDraft: boolean }
   ```
-- UI shows a coverage checklist. "Draft document" is enabled when all `required` sections are ≥ `partial`
-  (user may force-draft; then missing sections get `completeness = 'empty'` with a visible placeholder, never invented content).
+- The section rail shows the coverage. "Draft N sections" sends only the empty sections that are ≥ `partial`; the others
+  stay empty with a visible placeholder, never invented content.
+- If the assessment fails, the reply stays saved, the stream sends `coverage_failed`, and
+  `POST /documents/:id/coverage` tries again.
 
 **Draft** (per section, sequential, cancellable)
 1. `streamText` → markdown for that section (template `guidance` + interview transcript + previously drafted sections as context).
 2. Convert markdown → TipTap JSON, save as new `section_versions` row (`source = 'llm'`).
-3. `generateObject` → `{ completeness }` for the section; requirements are indexed from the saved content's requirement table (ADR 0003).
+3. `generateObject` → `{ completeness, note }` for the section, both stored until the next edit; requirements are indexed from the saved content's requirement table (ADR 0003). Output cut off by the model's limit is saved as `partial` with `cut_off`, and the run continues.
 4. Each Mermaid diagram → render job; on render error, ask LLM to fix with the error (max 2 retries); if still failing, keep source + show error badge.
 
 **Revise** (single section)
@@ -365,7 +373,8 @@ GET/POST /api/v1/documents                 GET/PATCH /documents/:id         POST
 GET  /api/v1/documents/:id/sections        PUT /documents/:id/sections/:key (body includes `revision`)
 GET  /api/v1/documents/:id/sections/:key/versions
 POST /api/v1/documents/:id/chat            (SSE)   GET /documents/:id/chat
-POST /api/v1/documents/:id/draft           (SSE, all or selected sections)
+POST /api/v1/documents/:id/coverage        (assess the saved conversation again → state)
+POST /api/v1/documents/:id/draft           (SSE, all or selected sections; `onlyEmpty` keeps the ones with text)
 POST /api/v1/documents/:id/sections/:key/revise (SSE)
 POST /api/v1/documents/:id/sections/:key/fix-diagram ({source, error} → {source}; 422 diagram_unfixed)
 POST /api/v1/documents/:id/exports         GET /exports/:id   GET /exports/:id/download
@@ -373,15 +382,16 @@ GET  /api/v1/templates
 ```
 
 Section `PUT` with stale `revision` → `409 revision_conflict` (client shows reload/merge prompt).
-Chat, draft, revise and fix-diagram share a per-user limit of 60 requests per 10 minutes → `429 rate_limited`.
+Chat, coverage, draft, revise and fix-diagram share a per-user limit of 60 requests per 10 minutes → `429 rate_limited`.
 
 ## 10. Frontend
 
-Routes: `/setup`, `/login`, `/` (collections browser), `/c/:collectionId`, `/d/:documentId`,
+Routes: `/setup`, `/login`, `/` (home), `/c/:collectionId` (`root` = outside any collection), `/d/:documentId`,
 `/admin/{users,groups,permissions,llm,auth,settings}`.
 
-Document page layout: left = section outline with completeness badges; center = TipTap editor;
-right = chat panel (interview / revise) with coverage checklist. Streaming text appears in the target section live.
+Document page layout: left = section rail with status and gaps; center = the interview, then the TipTap editors with the
+composer docked below; right = Activity (chat, history, trace, comments) on demand. Streaming text appears in the target
+section live.
 Permissions page: matrix of groups × collections with dropdown per cell (`No access` / `View` / `Edit` / `Inherit`).
 
 ## 11. Features

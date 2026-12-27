@@ -1,16 +1,16 @@
 import { expect, type Page, test } from "@playwright/test";
-import { ADMIN, MEMBER, signIn } from "../session";
+import { ADMIN, MEMBER, openNewDocument, signIn, writeMyself } from "../session";
 
 const saveStatus = (page: Page) => page.getByRole("status").filter({ hasText: /Sav|Conflict/ });
 
 async function createDoc(page: Page, title: string, collection: string, overview?: string) {
-  await page.getByRole("button", { name: "+ New", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "New document" });
+  const dialog = await openNewDocument(page);
   await dialog.getByLabel("Title").fill(title);
   await dialog.getByLabel("Collection").selectOption({ label: collection });
   await dialog.getByRole("button", { name: "Create" }).click();
   await expect(page.getByLabel("Document title")).toHaveValue(title);
   if (overview) {
+    await writeMyself(page);
     await page.getByRole("textbox", { name: "Overview", exact: true }).click();
     await page.keyboard.type(overview);
     await expect(saveStatus(page)).toHaveText(/Saved/);

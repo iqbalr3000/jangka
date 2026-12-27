@@ -37,7 +37,7 @@ test("setup, sign out and in, invite a member", async ({ page, browser }) => {
   await page.getByRole("button", { name: "Skip for now" }).click();
 
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("navigation", { name: "Main" })).toContainText("Acme");
+  await expect(page.getByRole("heading", { name: "What do you want to write?" })).toBeVisible();
 
   await openAccountMenu(page);
   await page.getByRole("menuitem", { name: "Sign out" }).click();

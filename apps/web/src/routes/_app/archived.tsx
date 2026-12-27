@@ -4,6 +4,7 @@ import { z } from "zod";
 import { DocTypeBadge } from "@/components/documents/doc-type-badge";
 import { ErrorBanner } from "@/components/error-banner";
 import { LoadingRows } from "@/components/loading-rows";
+import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api";
 import { archivedCollectionsQuery, collectionLabel, collectionsKey } from "@/lib/collections";
@@ -35,14 +36,10 @@ function Archived() {
   const nothing = archived.data?.items.length === 0 && archived.data.documents.length === 0;
 
   return (
-    <div className="flex flex-col gap-6 px-10 pt-7 pb-10">
-      <header className="flex flex-col gap-1.5">
-        <h1 className="text-2xl font-semibold tracking-[-0.02em]">Archived</h1>
-        <p className="max-w-[620px] text-sm text-muted-foreground">
-          Archived collections and documents you can edit. Restoring puts them back where they were.
-        </p>
-      </header>
-
+    <Page
+      title="Archived"
+      description="Archived collections and documents you can edit. Restoring puts them back where they were."
+    >
       {error && <ErrorBanner>{errorMessage(error)}</ErrorBanner>}
       {archived.isPending && <LoadingRows />}
       {nothing && <p className="text-sm text-muted-foreground">Nothing is archived.</p>}
@@ -103,6 +100,6 @@ function Archived() {
           ))}
         </section>
       )}
-    </div>
+    </Page>
   );
 }

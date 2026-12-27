@@ -2,13 +2,14 @@ import { Writable } from "node:stream";
 import { instanceSettings, llmProviders } from "@jangka/db";
 import { truncateAll } from "@jangka/db/testing";
 import { createProvider, FAKE_INVALID_KEY } from "@jangka/llm";
-import { SECRET_KEY, type Stub, startStub } from "@jangka/llm/testing";
+import { openAIStub, SECRET_KEY, type Stub, startStub } from "@jangka/llm/testing";
 import { decryptSecret } from "@jangka/shared/crypto";
 import { llmProvider, llmProviderList, llmStatus, testResult } from "@jangka/shared/llm";
 import { eq } from "drizzle-orm";
 import pino from "pino";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createLogger, redactPaths } from "../src/logger";
+import { resolveLlm } from "../src/services/assistant";
 import {
   buildApp,
   call,
@@ -75,15 +76,7 @@ beforeEach(async () => {
         json: { error: { message: `Incorrect API key provided: ${auth}`, type: "auth" } },
       };
     }
-    return {
-      json: {
-        object: "list",
-        data: [
-          { id: "gpt-a", object: "model", created: 1, owned_by: "x" },
-          { id: "gpt-b", object: "model", created: 1, owned_by: "x" },
-        ],
-      },
-    };
+    return openAIStub([{ id: "gpt-a" }, { id: "gpt-b", context_length: 8_000 }])(request);
   });
 });
 
@@ -199,6 +192,50 @@ describe("llm providers", () => {
     const list = llmProviderList.parse(await (await req("GET", "/admin/llm-providers")).json());
     expect(list.items[0]).toMatchObject({ lastTestError: "rate_limit" });
     expect(list.items[0]?.lastTestedAt).not.toBeNull();
+  });
+
+  describe("a model that is listed but can't return structured output", () => {
+    const rejectsCalls = () =>
+      stub.handle((request) =>
+        request.method === "GET"
+          ? openAIStub([{ id: "gpt-a" }, { id: "gpt-b" }])(request)
+          : { status: 400, json: { error: { message: "unsupported", type: "invalid" } } },
+      );
+
+    it("can't be saved as the default of a new provider", async () => {
+      rejectsCalls();
+
+      const res = await req("POST", "/admin/llm-providers", { ...OPENAI, defaultModel: "gpt-a" });
+
+      expect(res.status).toBe(502);
+      expect(await res.json()).toMatchObject({ error: { details: { reason: "invalid_request" } } });
+      expect(await db.select().from(llmProviders)).toHaveLength(0);
+    });
+
+    it("can't replace a working default", async () => {
+      const created = await createOpenAI({ defaultModel: "gpt-a" });
+      rejectsCalls();
+
+      const res = await req("PUT", "/admin/settings/llm", {
+        providerId: created.id,
+        model: "gpt-b",
+      });
+
+      expect(res.status).toBe(502);
+      expect(await (await req("GET", "/admin/settings/llm")).json()).toMatchObject({
+        model: "gpt-a",
+      });
+    });
+  });
+
+  it("remembers the default model's context window for the assistant's budget", async () => {
+    const config = { masterKey: TEST_MASTER_KEY } as Parameters<typeof resolveLlm>[1];
+    const created = await createOpenAI({ defaultModel: "gpt-b" });
+    expect((await resolveLlm(db, config, createProvider)).contextWindow).toBe(8_000);
+
+    await req("PUT", "/admin/settings/llm", { providerId: created.id, model: "gpt-a" });
+
+    expect((await resolveLlm(db, config, createProvider)).contextWindow).toBeUndefined();
   });
 
   it("clears the default when its provider is disabled or deleted", async () => {

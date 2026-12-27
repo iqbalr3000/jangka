@@ -1,11 +1,13 @@
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoadingRows } from "./loading-rows";
+import { Page } from "./page";
 
 export function PageSkeleton() {
   return (
-    <div role="status" aria-label="Loading" className="flex flex-col gap-6 px-10 pt-7">
-      <Skeleton className="h-7 w-64" />
-      <LoadingRows rows={6} />
-    </div>
+    <Page title={<Skeleton className="h-4 w-48" />}>
+      <div role="status" aria-label="Loading">
+        <LoadingRows rows={6} />
+      </div>
+    </Page>
   );
 }

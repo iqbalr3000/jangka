@@ -13,6 +13,7 @@ import { InviteDialog } from "@/components/admin/invite-dialog";
 import { ResetLinkDialog } from "@/components/admin/reset-link-dialog";
 import { ErrorBanner } from "@/components/error-banner";
 import { LoadingRows } from "@/components/loading-rows";
+import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -74,22 +75,17 @@ function UsersPage() {
   const mutationError = setActive.error ?? revoke.error;
 
   return (
-    <div className="flex flex-col gap-6 px-10 pt-7 pb-10">
-      <header className="flex items-end gap-3">
-        <div className="flex flex-1 flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">Admin</span>
-          <h1 className="text-2xl font-semibold tracking-[-0.02em]">Users & invites</h1>
-          <p className="max-w-[620px] text-sm text-muted-foreground">
-            People who can sign in to Jangka. Invite and reset links work once and expire after 7
-            days.
-          </p>
-        </div>
-        <InviteDialog />
-      </header>
-
+    <Page
+      title="Users & invites"
+      description="People who can sign in to Jangka. Invite and reset links work once and expire after 7 days."
+      actions={<InviteDialog />}
+    >
       {mutationError && <ErrorBanner>{errorMessage(mutationError)}</ErrorBanner>}
 
-      <section className="rounded-md border border-border bg-card" aria-label="Users">
+      <section
+        className="overflow-x-auto rounded-md border border-border bg-card *:min-w-220"
+        aria-label="Users"
+      >
         <div className={cn(columns, headerClass, "border-b border-border px-4 py-2.5")}>
           <span>NAME</span>
           <span>EMAIL</span>
@@ -184,7 +180,7 @@ function UsersPage() {
       <section className="flex flex-col gap-2.5" aria-label="Pending invites">
         <div className="flex items-baseline gap-2">
           <span className={headerClass}>PENDING INVITES</span>
-          <span className="font-mono text-[11px] text-status-empty">
+          <span className="font-mono text-[11px] text-muted-foreground">
             {invites.data?.items.length ?? 0}
           </span>
         </div>
@@ -217,6 +213,6 @@ function UsersPage() {
       </section>
 
       <ResetLinkDialog user={resetFor} onClose={() => setResetFor(null)} />
-    </div>
+    </Page>
   );
 }
