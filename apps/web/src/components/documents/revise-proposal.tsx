@@ -38,6 +38,8 @@ export function ReviseProposal({
     if (!ready || busy) return;
     if (event.key === "Escape") {
       event.preventDefault();
+      // The page's own Esc stops whatever the assistant is writing.
+      event.stopPropagation();
       onDiscard();
     }
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {

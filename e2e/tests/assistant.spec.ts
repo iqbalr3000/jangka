@@ -104,6 +104,69 @@ test("sending a message never accepts an open proposal; its own shortcut does", 
   await expect(proposal).toHaveCount(0);
 });
 
+test("Esc in a proposal discards it without stopping the running reply", async ({ browser }) => {
+  const page = await signIn(browser, ADMIN);
+  await newDocument(page, "Proposal escape");
+  await writeMyself(page);
+  await page.getByRole("textbox", { name: "Overview", exact: true }).click();
+  await page.keyboard.type("Refunds take a week.");
+  await expect(rail(page)).toContainText("1 of 12 written");
+  await send(page, "@Overview Make it shorter");
+  const proposal = page.getByRole("region", { name: "Proposed revision" });
+  await expect(proposal.getByRole("button", { name: "Accept", exact: true })).toBeEnabled();
+
+  await send(page, "[slow] Tell me more");
+  const stop = page.getByRole("button", { name: "Stop", exact: true });
+  await expect(stop).toBeVisible();
+  await proposal.focus();
+  await page.keyboard.press("Escape");
+  await expect(proposal).toHaveCount(0);
+
+  await expect(stop).toHaveCount(0, { timeout: 20_000 });
+  await openActivity(page, "chat");
+  await expect(conversation(page)).toContainText("[slow] Tell me more");
+  await expect(conversation(page)).not.toContainText("(interrupted)");
+});
+
+test("Redraft keeps a colleague's text the page hasn't shown yet", async ({ browser }) => {
+  const page = await signIn(browser, ADMIN);
+  await newDocument(page, "Unseen edit");
+  await send(page, "Customers wait 7 days for refunds.");
+  await expect(page.getByText("Ready to draft.")).toBeVisible();
+  await writeMyself(page);
+  const overview = page.getByRole("textbox", { name: "Overview", exact: true });
+  await overview.click();
+  await page.keyboard.type("My first version.");
+  await expect(rail(page)).toContainText("1 of 12 written");
+
+  const documentPath = `/api/v1/documents/${page.url().split("/d/")[1]}`;
+  const detail = await (await page.request.get(documentPath)).json();
+  const { revision } = detail.sections.find((s: { key: string }) => s.key === "overview");
+  const text = "A colleague's newer version.";
+  const saved = await page.request.put(`${documentPath}/sections/overview`, {
+    data: {
+      content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] },
+      revision,
+    },
+    headers: { origin: new URL(page.url()).origin },
+  });
+  expect(saved.ok()).toBe(true);
+
+  // Back from another tab: the data is fetched again, the open editor keeps what it shows.
+  const refetched = page.waitForResponse((r) => new URL(r.url()).pathname === documentPath);
+  await page.evaluate("window.dispatchEvent(new Event('visibilitychange'))");
+  await refetched;
+  await expect(overview).toContainText("My first version.");
+
+  await page.getByRole("region", { name: "Overview", exact: true }).hover();
+  await page.getByRole("button", { name: "Assistant actions for Overview" }).click();
+  await page.getByRole("menuitem", { name: "Redraft this section…" }).click();
+  await page.getByRole("button", { name: "Redraft", exact: true }).click();
+
+  await expect(page.getByText("so it was kept")).toBeVisible();
+  await expect(overview).toContainText(text);
+});
+
 test("the rail asks about a section without replacing typed text", async ({ browser }) => {
   const page = await signIn(browser, ADMIN);
   await newDocument(page, "Typed notes");

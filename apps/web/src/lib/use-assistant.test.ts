@@ -172,6 +172,55 @@ describe("draft", () => {
     await vi.waitFor(() => expect(state().generations.goals).toBe(1));
   });
 
+  describe("when the page's data is newer than what the editor shows", () => {
+    beforeEach(() => {
+      const client = new QueryClient();
+      client.setQueryData(["documents", "doc-1"], { sections: [saved("goals", 4)] });
+      store = createAssistantStore("doc-1", client);
+    });
+    const nextTick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    it("a redraft replaces only the text the editor shows", () => {
+      store.actions.registerEditor("goals", () => ({ revision: 3, unsaved: false }));
+
+      store.actions.redraftSection(saved("goals", 4));
+
+      expect(stream(0).body).toMatchObject({ replaceRevision: 3 });
+    });
+
+    it("kept text replaces the older text in the editor", async () => {
+      store.actions.registerEditor("goals", () => ({ revision: 3, unsaved: false }));
+      store.actions.draftSections({ mode: "empty", targets: ["goals"] });
+
+      stream(0).emit({ type: "section_kept", section: saved("goals", 4) });
+
+      await vi.waitFor(() => expect(state().generations.goals).toBe(1));
+    });
+
+    it("kept text never replaces edits that aren't saved yet", async () => {
+      store.actions.registerEditor("goals", () => ({ revision: 3, unsaved: true }));
+      store.actions.draftSections({ mode: "empty", targets: ["goals"] });
+
+      stream(0).emit({ type: "section_kept", section: saved("goals", 4) });
+
+      await nextTick();
+      expect(state().generations.goals).toBeUndefined();
+    });
+
+    it("a closed editor doesn't unregister the one that replaced it", () => {
+      const closeOld = store.actions.registerEditor("goals", () => ({
+        revision: 2,
+        unsaved: false,
+      }));
+      store.actions.registerEditor("goals", () => ({ revision: 3, unsaved: false }));
+      closeOld();
+
+      store.actions.redraftSection(saved("goals", 4));
+
+      expect(stream(0).body).toMatchObject({ replaceRevision: 3 });
+    });
+  });
+
   it("a section that ends without text leaves no preview behind", () => {
     store.actions.draftSections({ mode: "empty", targets: ["overview", "goals"] });
     stream(0).emit({ type: "section_start", key: "overview" });

@@ -94,6 +94,15 @@ describe("openai streamText", () => {
     expect(events.at(-1)).toMatchObject({ type: "error", error: { code: "truncated" } });
   });
 
+  it("doesn't take an empty finish_reason for a finished answer", async () => {
+    const half = { ...chunk("Half"), choices: [{ delta: { content: "Half" }, finish_reason: "" }] };
+    stub.handle(() => ({ sse: [{ data: half }] }));
+
+    const events = await collect(provider().streamText(req));
+
+    expect(events.at(-1)).toMatchObject({ type: "error", error: { code: "truncated" } });
+  });
+
   it("doesn't mistake [DONE] inside the text for the end of the stream", async () => {
     stub.handle(() => ({ sse: [{ data: chunk("data: [DONE]\ndata: [DONE]") }] }));
 

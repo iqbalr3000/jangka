@@ -7,7 +7,7 @@ import { decryptSecret } from "@jangka/shared/crypto";
 import { llmProvider, llmProviderList, llmStatus, testResult } from "@jangka/shared/llm";
 import { eq } from "drizzle-orm";
 import pino from "pino";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLogger, redactPaths } from "../src/logger";
 import { resolveLlm } from "../src/services/assistant";
 import {
@@ -266,10 +266,19 @@ describe("llm providers", () => {
       },
     }).app;
 
+    const timeouts = new Map<AbortSignal, number>();
+    const createTimeout = AbortSignal.timeout.bind(AbortSignal);
+    const spy = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const signal = createTimeout(ms);
+      timeouts.set(signal, ms);
+      return signal;
+    });
+
     const res = await req("PUT", "/admin/settings/llm", { providerId: created.id, model: "gpt-a" });
+    spy.mockRestore();
 
     expect(res.status).toBe(200);
-    expect(signals).toEqual([expect.any(AbortSignal)]);
+    expect(signals.map((signal) => signal && timeouts.get(signal))).toEqual([60_000]);
   });
 
   it("clears the default when its provider is disabled or deleted", async () => {

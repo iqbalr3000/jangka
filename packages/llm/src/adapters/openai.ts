@@ -158,7 +158,7 @@ export function openAICompatibleProvider(config: ProviderConfig): LLMProvider {
         for await (const chunk of stream) {
           const delta = chunk.choices[0]?.delta.content;
           if (delta) yield { type: "text", delta };
-          finishReason = chunk.choices[0]?.finish_reason ?? finishReason;
+          finishReason = chunk.choices[0]?.finish_reason || finishReason;
           if (chunk.usage) {
             usage.inputTokens = chunk.usage.prompt_tokens;
             usage.outputTokens = chunk.usage.completion_tokens;

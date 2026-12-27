@@ -27,6 +27,7 @@ import { timeAgo } from "@/lib/llm";
 import type { ChipIndex } from "@/lib/requirement-chips";
 import { requirementChipsKey } from "@/lib/requirement-chips-extension";
 import { anchorFor, flatten } from "@/lib/text-anchor";
+import type { RegisterEditor } from "@/lib/use-assistant";
 import { BlockGutter } from "./block-gutter";
 import { CommentBubble } from "./comment-bubble";
 import { FormatMenu } from "./format-menu";
@@ -49,6 +50,7 @@ type SectionEditorProps = {
   /** Open threads pointing at words in this section. */
   anchors: AnchoredThreads;
   onCommentOnText: (anchor: CommentAnchor) => void;
+  registerEditor: RegisterEditor;
   ref?: Ref<SectionEditorHandle>;
 };
 
@@ -71,6 +73,7 @@ export function SectionEditor({
   chips,
   anchors,
   onCommentOnText,
+  registerEditor,
   ref,
 }: SectionEditorProps) {
   const revision = useRef(section.revision);
@@ -183,6 +186,15 @@ export function SectionEditor({
       void flush();
     },
   }));
+
+  useEffect(
+    () =>
+      registerEditor(key, () => ({
+        revision: revision.current,
+        unsaved: pending.current !== null || inFlight.current,
+      })),
+    [key, registerEditor],
+  );
 
   // A meta-only transaction: the document doesn't change, so nothing is saved.
   useEffect(() => {

@@ -593,6 +593,7 @@ function DocumentWorkspace({ detail, userId }: { detail: DocumentDetail; userId:
                                 ? assistant.draftSections({ mode: "empty", targets: [key] })
                                 : setRedraftingKey(key)
                             }
+                            registerEditor={assistant.registerEditor}
                             onDraftAgain={() => assistant.redraftSection(section)}
                             onAccept={() => void accept(section)}
                             onDiscard={() => assistant.clearProposal(key)}

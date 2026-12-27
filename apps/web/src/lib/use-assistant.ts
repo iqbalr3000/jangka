@@ -21,6 +21,11 @@ export type DraftProgress = {
   finished: string[];
 };
 
+/** What an open section editor shows, which only the editor itself knows. */
+export type EditorState = { revision: number; unsaved: boolean };
+
+export type RegisterEditor = (key: string, read: () => EditorState) => () => void;
+
 export type AssistantNotice = { message: string; retry?: () => void };
 
 type Kind = "chat" | "draft" | "revise";
@@ -78,6 +83,7 @@ export function createAssistantStore(documentId: string, queryClient: QueryClien
   let coverageOnly = false;
   let replyText = "";
   let messageId: string | null = null;
+  const editors = new Map<string, () => EditorState>();
 
   function set(update: Partial<AssistantState> | ((s: AssistantState) => Partial<AssistantState>)) {
     state = { ...state, ...(typeof update === "function" ? update(state) : update) };
@@ -245,12 +251,24 @@ export function createAssistantStore(documentId: string, queryClient: QueryClien
     }
   }
 
-  /** Someone else's text; what this page already shows may have newer unsaved edits. */
-  function showKept(section: Section) {
-    const shown = queryClient
+  function registerEditor(key: string, read: () => EditorState) {
+    editors.set(key, read);
+    return () => {
+      if (editors.get(key) === read) editors.delete(key);
+    };
+  }
+
+  /** An open editor keeps its text when the page's data is fetched again, so it can be older. */
+  function shownRevision(key: string): number | undefined {
+    const cached = queryClient
       .getQueryData(documentQuery(documentId).queryKey)
-      ?.sections.find((s) => s.key === section.key);
-    if (section.revision > (shown?.revision ?? -1)) replaceSection(section);
+      ?.sections.find((s) => s.key === key);
+    return editors.get(key)?.().revision ?? cached?.revision;
+  }
+
+  function showKept(section: Section) {
+    if (editors.get(section.key)?.().unsaved) return;
+    if (section.revision > (shownRevision(section.key) ?? -1)) replaceSection(section);
   }
 
   /** Leaves sections that have text by their turn, also on a retry. */
@@ -263,9 +281,10 @@ export function createAssistantStore(documentId: string, queryClient: QueryClien
     );
   }
 
-  /** Replaces the revision the user agreed to replace; anything newer is kept, also on a retry. */
+  /** Replaces the text the user sees; anything newer is kept, also on a retry. */
   function redraftSection({ key, revision }: Pick<Section, "key" | "revision">) {
-    runDraft([key], { sections: [key], replaceRevision: revision, force: true });
+    const replaceRevision = shownRevision(key) ?? revision;
+    runDraft([key], { sections: [key], replaceRevision, force: true });
   }
 
   function runDraft(targets: string[], body: z.input<typeof draftRequest>) {
@@ -425,6 +444,7 @@ export function createAssistantStore(documentId: string, queryClient: QueryClien
       retryCoverage,
       draftSections,
       redraftSection,
+      registerEditor,
       revise,
       proposeUpdates,
       replaceSection,

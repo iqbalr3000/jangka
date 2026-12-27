@@ -125,7 +125,8 @@ flowchart TD
 - `--status-empty` is no longer used for text (2.4:1); such text uses `--text-muted`. The icon colour becomes `#85807b`
   (light) and `#7b8596` (dark), above 3:1.
 - A proposal's shortcuts (⌘↵ accept, Esc discard) work only while focus is inside it, so sending a message never
-  accepts one. It takes focus when it is ready, unless the user is typing somewhere.
+  accepts one, and discarding one never stops a running reply. It takes focus when it is ready, unless the user is
+  typing somewhere.
 - No page scrolls sideways from 360 px up (every page does at 390 px today). Page actions wrap under the title, and a
   wide table scrolls by itself.
 - Rail and tree work by keyboard; proposals and the latest reply are announced politely.
@@ -143,7 +144,8 @@ flowchart TD
   limit as chat, audited as `assistant.coverage`. "Try again" needs it, because a new message would change the chat.
 - `POST /documents/:id/draft` takes `onlyEmpty`: a section that has text when its turn comes is kept and sent back as
   `section_kept`. "Draft N sections", its Retry and Draft from source use it, so text someone wrote in the meantime is
-  never replaced. Only Redraft and Draft again replace text. They send `replaceRevision`, the revision the user saw:
+  never replaced. Only Redraft and Draft again replace text. They send `replaceRevision`, the revision the
+  editor shows (the page's data can be newer, because a refetch leaves open editors alone):
   a section that changed since is kept, also on Retry, and the page says so.
 - `section_conflict` carries the current section, so the page shows the edit that was kept.
 - `GET /reviews` items gain `completeness`, for the shared "N of M" bar.

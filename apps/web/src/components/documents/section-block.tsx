@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import type { AnchoredThreads } from "@/lib/comment-anchors-extension";
 import { sectionAnchor } from "@/lib/documents";
 import type { ChipIndex } from "@/lib/requirement-chips";
-import type { Proposal } from "@/lib/use-assistant";
+import type { Proposal, RegisterEditor } from "@/lib/use-assistant";
 import { cn } from "@/lib/utils";
 import { ReviseProposal } from "./revise-proposal";
 import { type SaveState, SectionEditor, type SectionEditorHandle } from "./section-editor";
@@ -52,6 +52,7 @@ type SectionBlockProps = {
   chips: ChipIndex;
   anchors: AnchoredThreads;
   onCommentOnText: (anchor: CommentAnchor) => void;
+  registerEditor: RegisterEditor;
 };
 
 const actionClass =
@@ -250,6 +251,7 @@ export function SectionBlock(props: SectionBlockProps) {
               chips={props.chips}
               anchors={props.anchors}
               onCommentOnText={props.onCommentOnText}
+              registerEditor={props.registerEditor}
             />
             {empty && idle && (
               <button
