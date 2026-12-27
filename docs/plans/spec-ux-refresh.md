@@ -124,7 +124,10 @@ flowchart TD
 
 - `--status-empty` is no longer used for text (2.4:1); such text uses `--text-muted`. The icon colour becomes `#85807b`
   (light) and `#7b8596` (dark), above 3:1.
-- No page scrolls sideways from 360 px up (every page does at 390 px today).
+- A proposal's shortcuts (⌘↵ accept, Esc discard) work only while focus is inside it, so sending a message never
+  accepts one. It takes focus when it is ready, unless the user is typing somewhere.
+- No page scrolls sideways from 360 px up (every page does at 390 px today). Page actions wrap under the title, and a
+  wide table scrolls by itself.
 - Rail and tree work by keyboard; proposals and the latest reply are announced politely.
 
 ## Data model
@@ -140,7 +143,9 @@ flowchart TD
   limit as chat, audited as `assistant.coverage`. "Try again" needs it, because a new message would change the chat.
 - `POST /documents/:id/draft` takes `onlyEmpty`: a section that has text when its turn comes is kept and sent back as
   `section_kept`. "Draft N sections", its Retry and Draft from source use it, so text someone wrote in the meantime is
-  never replaced. Only Redraft and Draft again replace text.
+  never replaced. Only Redraft and Draft again replace text. They send `replaceRevision`, the revision the user saw:
+  a section that changed since is kept, also on Retry, and the page says so.
+- `section_conflict` carries the current section, so the page shows the edit that was kept.
 - `GET /reviews` items gain `completeness`, for the shared "N of M" bar.
 - Snippets are cleaned on the server (`apps/api/src/lib/snippet.ts`).
 - Home uses `GET /documents?limit=8`, `GET /reviews` and the collection tree.
@@ -155,7 +160,10 @@ flowchart TD
 | `completeness_note` stored by a draft, cleared by an edit | Rail notes aren't stale | integration |
 | `coverage_failed` sent, reply still saved | The failure is visible, nothing is lost | integration |
 | Interview → draft → revise → send for review | The main path end to end | e2e |
-| No sideways scroll at 390, 768, 1280; title ≥ 120 px at 1280 | The audited layout bugs stay fixed | e2e |
+| No sideways scroll at 390, 768, 1280, measured in each page's own scroll area; title ≥ 120 px at 1280 | The audited layout bugs stay fixed | e2e |
+| At 360, 390 and 430 px: a reviewer's verdict and a document with tables; at 360 px: the template editor's actions | Every primary action is in reach on a phone | e2e |
+| ⌘↵ in the composer with an open proposal | Sending never accepts it; its own shortcut does | e2e |
+| Redraft and its Retry with a newer revision | Text written since is kept | integration, unit (web) |
 | Sidebar on every page; tree opens a document; drawer on small screens | Navigation is always there | e2e |
 
 Existing e2e specs that use `+ New`, `Draft all`, "Our documents", "COVERAGE" or the Assistant panel are updated for the

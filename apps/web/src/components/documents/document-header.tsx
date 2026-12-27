@@ -162,7 +162,7 @@ export function DocumentHeader({
             className="min-w-30 flex-1 truncate rounded-sm bg-transparent px-1 py-0.5 text-[15px] font-semibold outline-none hover:bg-secondary focus:bg-secondary read-only:hover:bg-transparent"
           />
         </div>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-1.5">
           <span
             className={cn(
               "text-[13px] whitespace-nowrap text-muted-foreground",

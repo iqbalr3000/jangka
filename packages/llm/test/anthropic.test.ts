@@ -120,6 +120,27 @@ describe("anthropic streamText", () => {
     });
   });
 
+  it("treats a stream that just closes as truncated, keeping its text", async () => {
+    stub.handle(() => ({
+      sse: [
+        { event: "message_start", data: { type: "message_start", message: message([]) } },
+        {
+          event: "content_block_delta",
+          data: {
+            type: "content_block_delta",
+            index: 0,
+            delta: { type: "text_delta", text: "Half a sen" },
+          },
+        },
+      ],
+    }));
+
+    const events = await collect(provider().streamText(req));
+
+    expect(events[0]).toEqual({ type: "text", delta: "Half a sen" });
+    expect(events.at(-1)).toMatchObject({ type: "error", error: { code: "truncated" } });
+  });
+
   it("yields a normalized error event instead of throwing", async () => {
     stub.handle(() => ({ status: 401, json: errorBody(`invalid x-api-key ${SECRET_KEY}`) }));
     const events = await collect(provider().streamText(req));

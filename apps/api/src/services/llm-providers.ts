@@ -148,7 +148,7 @@ export async function testProvider(
   });
 }
 
-const MODEL_CHECK_TIMEOUT_MS = 60_000;
+export const MODEL_CHECK_TIMEOUT_MS = 60_000;
 
 /**
  * One small structured call, the kind every document needs: a model can be listed and still

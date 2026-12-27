@@ -582,6 +582,29 @@ describe("draft", () => {
 
       expect(await contentOf("overview")).not.toEqual(written("Mine"));
     });
+
+    it("redrafts the revision the user agreed to replace, and keeps a newer one", async () => {
+      await save("overview", "Mine");
+      const redraft = (replaceRevision: number) =>
+        post(`/documents/${docId}/draft`, { sections: ["overview"], replaceRevision });
+
+      const stale = await all(await redraft(0));
+      expect(stale.flatMap((e) => (e.type === "section_kept" ? [e.section] : []))).toMatchObject([
+        { key: "overview", revision: 1 },
+      ]);
+      expect(await contentOf("overview")).toEqual(written("Mine"));
+
+      await all(await redraft(1));
+      expect(await contentOf("overview")).not.toEqual(written("Mine"));
+    });
+
+    it("rejects a revision that can't belong to one section", async () => {
+      const res = await post(`/documents/${docId}/draft`, {
+        sections: ["overview", "goals"],
+        replaceRevision: 1,
+      });
+      expect(res.status).toBe(400);
+    });
   });
 
   it("drafts empty sections as llm versions and leaves written ones alone", async () => {
@@ -647,7 +670,8 @@ describe("draft", () => {
     const rest: AssistantEvent[] = [];
     for (let next = await iterator.next(); !next.done; next = await iterator.next())
       rest.push(next.value);
-    expect(rest).toContainEqual({ type: "section_conflict", key: "problem" });
+    const conflicts = rest.filter((event) => event.type === "section_conflict");
+    expect(conflicts).toMatchObject([{ key: "problem", section: { content: human, revision: 1 } }]);
     expect((await sectionsNow()).find((s) => s.key === "problem")?.content).toEqual(human);
   }, 20_000);
 

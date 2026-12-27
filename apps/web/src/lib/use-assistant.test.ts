@@ -1,4 +1,5 @@
 import type { AssistantEvent } from "@jangka/shared/assistant";
+import type { Section } from "@jangka/shared/document";
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAssistantStore } from "./use-assistant";
@@ -39,6 +40,23 @@ const coverage: AssistantEvent = {
   type: "coverage",
   state: { sections: [], openQuestions: [], readyToDraft: false, suggestions: [] },
 };
+
+const saved = (key: string, revision: number): Section => ({
+  key,
+  title: key,
+  required: true,
+  expectsDiagram: null,
+  position: 0,
+  content: { type: "doc", content: [] },
+  completeness: "complete",
+  completenessNote: "",
+  cutOff: false,
+  question: null,
+  revision,
+  updatedAt: "2026-12-27T00:00:00.000Z",
+  updatedBy: null,
+  retired: false,
+});
 
 let store: ReturnType<typeof createAssistantStore>;
 const state = () => store.getSnapshot();
@@ -122,9 +140,36 @@ describe("draft", () => {
     expect(stream(1).body).toMatchObject({ onlyEmpty: true });
   });
 
-  it("only a redraft may replace text", () => {
-    store.actions.draftSections({ mode: "replace", targets: ["goals"] });
-    expect(stream(0).body).toMatchObject({ sections: ["goals"], onlyEmpty: false });
+  it("a redraft, and its retry, replace only the text the user agreed to replace", async () => {
+    store.actions.redraftSection({ key: "goals", revision: 3 });
+    expect(stream(0).body).toEqual({ sections: ["goals"], replaceRevision: 3, force: true });
+    stream(0).emit({ type: "error", code: "provider_down", message: "Down" });
+    stream(0).end();
+    await vi.waitFor(() => expect(state().notice?.retry).toBeDefined());
+
+    state().notice?.retry?.();
+
+    expect(stream(1).body).toEqual({ sections: ["goals"], replaceRevision: 3, force: true });
+  });
+
+  it("says so when a redraft kept text that changed since", () => {
+    store.actions.redraftSection({ key: "goals", revision: 3 });
+    stream(0).emit({ type: "section_kept", section: saved("goals", 4) });
+    expect(state().notice?.message).toContain("changed");
+  });
+
+  it("shows the text that was kept when someone edits during a draft", async () => {
+    const client = new QueryClient();
+    client.setQueryData(["documents", "doc-1"], { sections: [saved("goals", 0)] });
+    store = createAssistantStore("doc-1", client);
+    store.actions.draftSections({ mode: "empty", targets: ["goals"] });
+
+    stream(0).emit({ type: "section_start", key: "goals" });
+    stream(0).emit({ type: "section_conflict", key: "goals", section: saved("goals", 1) });
+
+    expect(client.getQueryData(["documents", "doc-1"])).toEqual({ sections: [saved("goals", 1)] });
+    expect(state().streaming).toEqual({});
+    await vi.waitFor(() => expect(state().generations.goals).toBe(1));
   });
 
   it("a section that ends without text leaves no preview behind", () => {

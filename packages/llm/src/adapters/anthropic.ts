@@ -90,8 +90,9 @@ export function anthropicProvider(config: ProviderConfig): LLMProvider {
             stopReason = event.delta.stop_reason;
           }
         }
-        // SDK streams end quietly when aborted instead of throwing.
-        const error = signal?.aborted ? new LLMError("aborted") : unfinished(stopReason);
+        // SDK streams end quietly when aborted or disconnected instead of throwing.
+        const cutShort = stopReason === null ? new LLMError("truncated") : unfinished(stopReason);
+        const error = signal?.aborted ? new LLMError("aborted") : cutShort;
         yield error ? { type: "error", error, usage } : { type: "done", usage };
       } catch (error) {
         yield { type: "error", error: toLLMError(error, signal, classify), usage };

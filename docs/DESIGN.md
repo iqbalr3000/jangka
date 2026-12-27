@@ -26,7 +26,7 @@ without its dot is the "a" in the wordmark: `jΛngka`. Wordmark in lowercase, In
 the mark in a rounded tile. Sources: `docs/assets/` (SVG mark and icons, PNG lockups); served icons: `apps/web/public/`.
 
 **Voice.** Direct, short, technical. Prefer verbs over adjectives. Say what happened and what to do next.
-- ✅ "3 required sections still missing. Answer the questions or draft anyway."
+- ✅ "3 required sections still missing. Answer the questions, or draft the 9 that are ready."
 - ❌ "Oops! Looks like your amazing document isn't quite ready yet 🚀"
 
 **Motif.** Faint blueprint grid (8 px minor, 40 px major lines) used only in empty states, setup, and login backgrounds. Never behind document text.

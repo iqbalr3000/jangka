@@ -374,7 +374,7 @@ GET  /api/v1/documents/:id/sections        PUT /documents/:id/sections/:key (bod
 GET  /api/v1/documents/:id/sections/:key/versions
 POST /api/v1/documents/:id/chat            (SSE)   GET /documents/:id/chat
 POST /api/v1/documents/:id/coverage        (assess the saved conversation again → state)
-POST /api/v1/documents/:id/draft           (SSE, all or selected sections; `onlyEmpty` keeps the ones with text)
+POST /api/v1/documents/:id/draft           (SSE, all or selected sections; `onlyEmpty` keeps the ones with text, `replaceRevision` one that changed since)
 POST /api/v1/documents/:id/sections/:key/revise (SSE)
 POST /api/v1/documents/:id/sections/:key/fix-diagram ({source, error} → {source}; 422 diagram_unfixed)
 POST /api/v1/documents/:id/exports         GET /exports/:id   GET /exports/:id/download

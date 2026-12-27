@@ -1,7 +1,8 @@
-import { type AssistantEvent, interviewState } from "@jangka/shared/assistant";
+import { type AssistantEvent, type draftRequest, interviewState } from "@jangka/shared/assistant";
 import type { Section } from "@jangka/shared/document";
 import { notifyManager, type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useSyncExternalStore } from "react";
+import type { z } from "zod";
 import { ApiError, apiFetch } from "./api";
 import { chatQuery, streamAssistant } from "./assistant";
 import { collectionsKey } from "./collections";
@@ -244,19 +245,35 @@ export function createAssistantStore(documentId: string, queryClient: QueryClien
     }
   }
 
-  /**
-   * `empty` and `source` leave sections that have text by their turn, so a retry never replaces
-   * what was written since; only `replace` (a redraft someone asked for) does.
-   */
-  function draftSections(options: { mode: "empty" | "source" | "replace"; targets: string[] }) {
-    const { mode, targets } = options;
+  /** Someone else's text; what this page already shows may have newer unsaved edits. */
+  function showKept(section: Section) {
+    const shown = queryClient
+      .getQueryData(documentQuery(documentId).queryKey)
+      ?.sections.find((s) => s.key === section.key);
+    if (section.revision > (shown?.revision ?? -1)) replaceSection(section);
+  }
+
+  /** Leaves sections that have text by their turn, also on a retry. */
+  function draftSections({ mode, targets }: { mode: "empty" | "source"; targets: string[] }) {
+    runDraft(
+      targets,
+      mode === "source"
+        ? { fromSource: true }
+        : { sections: targets, onlyEmpty: true, force: true },
+    );
+  }
+
+  /** Replaces the revision the user agreed to replace; anything newer is kept, also on a retry. */
+  function redraftSection({ key, revision }: Pick<Section, "key" | "revision">) {
+    runDraft([key], { sections: [key], replaceRevision: revision, force: true });
+  }
+
+  function runDraft(targets: string[], body: z.input<typeof draftRequest>) {
     set({ draft: { targets, current: null, finished: [] } });
     void run(
       "draft",
       `/documents/${documentId}/draft`,
-      mode === "source"
-        ? { fromSource: true }
-        : { sections: targets, onlyEmpty: mode === "empty", force: true },
+      body,
       (event) => {
         if (event.type === "section_start") {
           set((s) => ({
@@ -279,13 +296,16 @@ export function createAssistantStore(documentId: string, queryClient: QueryClien
             };
           });
         } else if (event.type === "section_kept") {
-          const { key, revision } = event.section;
-          const shown = queryClient
-            .getQueryData(documentQuery(documentId).queryKey)
-            ?.sections.find((s) => s.key === key);
-          // Someone else's text; what this page already shows may have newer unsaved edits.
-          if (revision > (shown?.revision ?? -1)) replaceSection(event.section);
+          const { key } = event.section;
+          showKept(event.section);
           set((s) => ({ draft: s.draft && { ...s.draft, finished: [...s.draft.finished, key] } }));
+          if (body.replaceRevision !== undefined) {
+            set({
+              notice: {
+                message: "This section changed since you asked for a redraft, so it was kept.",
+              },
+            });
+          }
         } else if (event.type === "section_skipped" || event.type === "section_conflict") {
           set((s) => {
             const { [event.key]: _ended, ...streaming } = s.streaming;
@@ -299,15 +319,16 @@ export function createAssistantStore(documentId: string, queryClient: QueryClien
             };
           });
           if (event.type === "section_conflict") {
+            showKept(event.section);
             set({
               notice: {
-                message: "A section was edited while it was being drafted; your edit was kept.",
+                message: "A section was edited while it was being drafted; the edit was kept.",
               },
             });
           }
         }
       },
-      () => draftSections(options),
+      () => runDraft(targets, body),
     );
   }
 
@@ -403,6 +424,7 @@ export function createAssistantStore(documentId: string, queryClient: QueryClien
       sendChat,
       retryCoverage,
       draftSections,
+      redraftSection,
       revise,
       proposeUpdates,
       replaceSection,

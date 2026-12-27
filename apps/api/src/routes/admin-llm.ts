@@ -20,6 +20,7 @@ import {
   checkModel,
   clearDefault,
   defaultProvider,
+  MODEL_CHECK_TIMEOUT_MS,
   type ProviderRow,
   providerView,
   setDefault,
@@ -238,7 +239,9 @@ export function adminLlmRoutes({ db, config, llm, logger }: RouteDeps) {
 
         const provider = storedConfig(row, config.masterKey);
         await checkModel(llm, logger, provider, input.model);
-        const models = await callProvider(logger, row.kind, () => llm(provider).listModels());
+        const models = await callProvider(logger, row.kind, () =>
+          llm(provider).listModels(AbortSignal.timeout(MODEL_CHECK_TIMEOUT_MS)),
+        );
         const contextWindow = models.find((m) => m.id === input.model)?.contextWindow ?? null;
         await setDefault(db, { ...input, contextWindow });
       } else {

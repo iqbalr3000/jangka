@@ -1,5 +1,13 @@
 import { expect, type Page, test } from "@playwright/test";
-import { ADMIN, openActivity, openNewDocument, rail, signIn, writeMyself } from "../session";
+import {
+  ADMIN,
+  expectNoSidewaysScroll,
+  openActivity,
+  openNewDocument,
+  rail,
+  signIn,
+  writeMyself,
+} from "../session";
 
 const versionLabel = (page: Page, text: string) => page.getByText(text, { exact: true });
 
@@ -32,6 +40,14 @@ test("an admin publishes a custom PRD template and new PRDs use it", async ({ br
   await expect(leave).toBeVisible();
   await leave.getByRole("button", { name: "Cancel" }).click();
   await expect(versionLabel(page, "v1 · Draft")).toBeVisible();
+
+  // Every action is in reach on a phone too.
+  await page.setViewportSize({ width: 360, height: 780 });
+  for (const name of ["Discard draft", "Save draft", "Publish v1"]) {
+    await expect(page.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
+  }
+  await expectNoSidewaysScroll(page);
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   await page.getByRole("button", { name: "Publish v1" }).click();
   await expect(versionLabel(page, "v1 · Published")).toBeVisible();
@@ -170,6 +186,18 @@ test("an admin adds the example BRD → PRD → TSD from the command palette", a
   const trace = await openActivity(page, "trace");
   await expect(trace).toContainText("TR-001");
   await expect(trace).toContainText("FR-001");
+  await trace.getByRole("button", { name: "Close activity" }).click();
+
+  // Wide requirement tables scroll by themselves on a phone, not with the page.
+  await expect(page.locator("article table").first()).toBeAttached();
+  for (const width of [430, 390, 360]) {
+    await page.setViewportSize({ width, height: 780 });
+    await expect(page.getByRole("button", { name: "Send for review" })).toBeInViewport({
+      ratio: 1,
+    });
+    await expectNoSidewaysScroll(page);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   // Other specs search and chat about refunds too: archive the examples so they don't match.
   await page

@@ -45,16 +45,23 @@ export type ChatThread = z.infer<typeof chatThread>;
 const sectionKey = z.string().regex(/^[a-z][a-z0-9_]*$/);
 
 export const chatRequest = z.object({ message: z.string().trim().min(1).max(8000) });
-export const draftRequest = z.object({
-  /** Omitted = every empty section. */
-  sections: z.array(sectionKey).min(1).max(50).optional(),
-  /** Leave sections that have text by the time it is their turn; without it, `sections` are replaced. */
-  onlyEmpty: z.boolean().optional(),
-  /** Draft even when required sections lack coverage (those stay empty). */
-  force: z.boolean().optional(),
-  /** Assess coverage from the source document first, then draft every empty section. */
-  fromSource: z.boolean().optional(),
-});
+export const draftRequest = z
+  .object({
+    /** Omitted = every empty section. */
+    sections: z.array(sectionKey).min(1).max(50).optional(),
+    /** Leave sections that have text by the time it is their turn; without it, `sections` are replaced. */
+    onlyEmpty: z.boolean().optional(),
+    /** The revision the user agreed to replace; the section is kept if it changed since. */
+    replaceRevision: z.number().int().nonnegative().optional(),
+    /** Draft even when required sections lack coverage (those stay empty). */
+    force: z.boolean().optional(),
+    /** Assess coverage from the source document first, then draft every empty section. */
+    fromSource: z.boolean().optional(),
+  })
+  .refine((body) => body.replaceRevision === undefined || body.sections?.length === 1, {
+    error: "Only for a single section",
+    path: ["replaceRevision"],
+  });
 export const reviseRequest = z.object({ instruction: z.string().trim().min(1).max(2000) });
 export const proposeUpdatesRequest = z.object({
   sections: z
@@ -87,7 +94,8 @@ export const assistantEvent = z.discriminatedUnion("type", [
   }),
   /** Not drafted: it already has text, written after the client last looked. */
   z.object({ type: z.literal("section_kept"), section }),
-  z.object({ type: z.literal("section_conflict"), key: z.string() }),
+  /** Edited while it was being drafted: the edit stays and the draft is dropped. */
+  z.object({ type: z.literal("section_conflict"), key: z.string(), section }),
   /** Replaces the streamed revision text (e.g. after diagrams were fixed). */
   z.object({ type: z.literal("proposal"), sectionKey: z.string(), markdown: z.string() }),
   /** One section of a multi-section update is final (after diagram checks). */

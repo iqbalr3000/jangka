@@ -147,7 +147,17 @@ test("an assigned reviewer approves before the document can be approved", async 
     .getByRole("region", { name: "Waiting for my review" })
     .getByRole("link", { name: "Reviewer flow" })
     .click();
-  await member.getByRole("button", { name: "Approve", exact: true }).click();
+  // The verdict is in reach on a phone too.
+  const approve = member.getByRole("button", { name: "Approve", exact: true });
+  for (const width of [430, 390, 360]) {
+    await member.setViewportSize({ width, height: 780 });
+    await expect(member.getByRole("button", { name: "Request changes" })).toBeInViewport({
+      ratio: 1,
+    });
+    await expect(approve).toBeInViewport({ ratio: 1 });
+  }
+  await approve.click();
+  await member.setViewportSize({ width: 1280, height: 720 });
   await expect(member.getByText("You approved")).toBeVisible();
   await expect(member.getByRole("button", { name: "Approve document" })).toHaveCount(0);
   await expect(member.getByRole("link", { name: "Reviews", exact: true })).toBeVisible();

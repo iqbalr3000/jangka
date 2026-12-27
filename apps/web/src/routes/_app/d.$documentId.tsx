@@ -115,7 +115,8 @@ function DocumentWorkspace({ detail, userId }: { detail: DocumentDetail; userId:
   const [seeds, setSeeds] = useState<Record<string, DocNode>>({});
   const [accepted, setAccepted] = useState<Record<string, DocNode>>({});
   const [composer, setComposer] = useState("");
-  const [redrafting, setRedrafting] = useState<Section | null>(null);
+  const [redraftingKey, setRedraftingKey] = useState<string | null>(null);
+  const redrafting = detail.sections.find((s) => s.key === redraftingKey);
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [problem, setProblem] = useState<{ title: string; message: string } | null>(null);
@@ -333,10 +334,6 @@ function DocumentWorkspace({ detail, userId }: { detail: DocumentDetail; userId:
     },
     [showActivity],
   );
-
-  function redraft(section: Section) {
-    assistant.draftSections({ mode: "replace", targets: [section.key] });
-  }
 
   async function put(section: Section, content: DocNode, from: "human" | "llm") {
     setBusy(true);
@@ -594,9 +591,9 @@ function DocumentWorkspace({ detail, userId }: { detail: DocumentDetail; userId:
                             onDraft={() =>
                               section.completeness === "empty"
                                 ? assistant.draftSections({ mode: "empty", targets: [key] })
-                                : setRedrafting(section)
+                                : setRedraftingKey(key)
                             }
-                            onDraftAgain={() => redraft(section)}
+                            onDraftAgain={() => assistant.redraftSection(section)}
                             onAccept={() => void accept(section)}
                             onDiscard={() => assistant.clearProposal(key)}
                             onEdit={() => editBeforeAccepting(section)}
@@ -687,15 +684,15 @@ function DocumentWorkspace({ detail, userId }: { detail: DocumentDetail; userId:
         onClose={() => setProblem(null)}
       />
       <ConfirmDialog
-        open={redrafting !== null}
+        open={redrafting !== undefined}
         title="Redraft section?"
         description={`Redrafting replaces the current “${redrafting?.title ?? ""}”. The current text stays in the history.`}
         confirmLabel="Redraft"
         onConfirm={() => {
-          if (redrafting) redraft(redrafting);
-          setRedrafting(null);
+          if (redrafting) assistant.redraftSection(redrafting);
+          setRedraftingKey(null);
         }}
-        onClose={() => setRedrafting(null)}
+        onClose={() => setRedraftingKey(null)}
       />
     </div>
   );

@@ -54,6 +54,7 @@ describe("gemini streamText", () => {
 
   it.each([
     ["MAX_TOKENS", "truncated"],
+    ["OTHER", "truncated"],
     ["SAFETY", "refused"],
   ])("ends a stream that finished with %s as %s, keeping text and usage", async (reason, code) => {
     const last = response("", { promptTokenCount: 8, candidatesTokenCount: 2 });
@@ -72,6 +73,16 @@ describe("gemini streamText", () => {
       error: { code },
       usage: { inputTokens: 8, outputTokens: 2 },
     });
+  });
+
+  it("treats a stream that just closes as truncated, keeping its text", async () => {
+    const half = { candidates: [{ content: { role: "model", parts: [{ text: "Half a sen" }] } }] };
+    stub.handle(() => ({ sse: [{ data: half }] }));
+
+    const events = await collect(provider().streamText(req));
+
+    expect(events[0]).toEqual({ type: "text", delta: "Half a sen" });
+    expect(events.at(-1)).toMatchObject({ type: "error", error: { code: "truncated" } });
   });
 
   it("maps Gemini's 400 invalid-key response to auth, without leaking the key", async () => {

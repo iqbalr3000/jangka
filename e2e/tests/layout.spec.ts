@@ -1,14 +1,15 @@
 import { expect, type Page, test } from "@playwright/test";
-import { ADMIN, activity, openNewDocument, rail, signIn, writeMyself } from "../session";
+import {
+  ADMIN,
+  activity,
+  expectNoSidewaysScroll,
+  openNewDocument,
+  rail,
+  signIn,
+  writeMyself,
+} from "../session";
 
 const sidebar = (page: Page) => page.getByRole("navigation", { name: "Main" });
-
-async function expectNoSidewaysScroll(page: Page) {
-  const { scrollWidth, clientWidth } = await page
-    .locator("html")
-    .evaluate((html) => ({ scrollWidth: html.scrollWidth, clientWidth: html.clientWidth }));
-  expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
-}
 
 test("a broken diagram offers Fix with assistant", async ({ browser }) => {
   const page = await signIn(browser, ADMIN);

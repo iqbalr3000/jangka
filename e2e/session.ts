@@ -47,6 +47,22 @@ export async function openActivity(page: Page, tab: "chat" | "history" | "trace"
   return activity(page);
 }
 
+/** `main` clips what doesn't fit, so each page's own scroll area is measured too, not just `html`. */
+export async function expectNoSidewaysScroll(page: Page) {
+  const scrollArea = page.locator("main .overflow-auto").filter({ visible: true });
+  await expect(scrollArea.first()).toBeVisible();
+  const overflowing = await page
+    .locator("html, main, main header, main .overflow-auto")
+    .evaluateAll((elements) =>
+      elements
+        // Something scrollable inside the page, like the permission matrix, scrolls on purpose.
+        .filter((element) => !element.parentElement?.closest(".overflow-auto"))
+        .filter((element) => element.scrollWidth > element.clientWidth)
+        .map((e) => `${e.tagName} ${e.className}: ${e.scrollWidth} > ${e.clientWidth}`),
+    );
+  expect(overflowing).toEqual([]);
+}
+
 export const composer = (page: Page) =>
   page.getByRole("textbox", { name: "Message the assistant" });
 

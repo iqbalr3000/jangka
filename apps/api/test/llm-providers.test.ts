@@ -238,6 +238,40 @@ describe("llm providers", () => {
     expect((await resolveLlm(db, config, createProvider)).contextWindow).toBeUndefined();
   });
 
+  it("saving the same default again stores a context window it didn't have", async () => {
+    const config = { masterKey: TEST_MASTER_KEY } as Parameters<typeof resolveLlm>[1];
+    const created = await createOpenAI({ defaultModel: "gpt-b" });
+    await db.update(instanceSettings).set({ defaultModelContext: null });
+    expect((await resolveLlm(db, config, createProvider)).contextWindow).toBeUndefined();
+
+    await req("PUT", "/admin/settings/llm", { providerId: created.id, model: "gpt-b" });
+
+    expect((await resolveLlm(db, config, createProvider)).contextWindow).toBe(8_000);
+  });
+
+  it("doesn't wait forever for the model list when saving a default", async () => {
+    const created = await createOpenAI();
+    const signals: (AbortSignal | undefined)[] = [];
+    app = buildApp(db, pool, {
+      logger,
+      llm: (config) => {
+        const provider = createProvider({ ...config, baseUrl: `${stub.url}/v1`, maxRetries: 0 });
+        return {
+          ...provider,
+          listModels: (signal) => {
+            signals.push(signal);
+            return provider.listModels(signal);
+          },
+        };
+      },
+    }).app;
+
+    const res = await req("PUT", "/admin/settings/llm", { providerId: created.id, model: "gpt-a" });
+
+    expect(res.status).toBe(200);
+    expect(signals).toEqual([expect.any(AbortSignal)]);
+  });
+
   it("clears the default when its provider is disabled or deleted", async () => {
     const created = await createOpenAI({ defaultModel: "gpt-a" });
     await req("PATCH", `/admin/llm-providers/${created.id}`, { enabled: false });

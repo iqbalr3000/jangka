@@ -18,7 +18,7 @@ import {
   proposeUpdatesRequest,
   reviseRequest,
 } from "@jangka/shared/assistant";
-import type { DocNode } from "@jangka/shared/document";
+import type { DocNode, Section } from "@jangka/shared/document";
 import { AppError } from "@jangka/shared/errors";
 import type { TemplateSection } from "@jangka/templates";
 import { type Context, Hono } from "hono";
@@ -365,8 +365,17 @@ export function assistantRoutes({
     .post("/:id/draft", zValidate("param", idParam), zValidate("json", draftRequest), async (c) => {
       const { auth, doc, resolved, data } = await prepare(c, c.req.valid("param").id);
       requireNotApproved(doc);
-      const { sections: requested, onlyEmpty, force, fromSource } = c.req.valid("json");
+      const {
+        sections: requested,
+        onlyEmpty,
+        replaceRevision,
+        force,
+        fromSource,
+      } = c.req.valid("json");
       const replaces = requested !== undefined && !onlyEmpty;
+      const mayWrite = (section: Section) =>
+        section.completeness === "empty" ||
+        (replaces && (replaceRevision ?? section.revision) === section.revision);
       if (fromSource && !(await sourceContext(db, doc, data))) {
         throw new AppError("invalid_source", 409, "This document has no source you can view");
       }
@@ -451,7 +460,7 @@ export function assistantRoutes({
           }
           const before = await sectionByKey(db, doc, key);
           // Checked at its turn: someone may have written it while earlier sections were drafted.
-          if (!replaces && before.completeness !== "empty") {
+          if (!mayWrite(before)) {
             kept.push(section.title);
             await send({ type: "section_kept", section: before });
             continue;
@@ -509,7 +518,11 @@ export function assistantRoutes({
             break;
           }
           if (saved === "conflict") {
-            await send({ type: "section_conflict", key });
+            await send({
+              type: "section_conflict",
+              key,
+              section: await sectionByKey(db, doc, key),
+            });
             continue;
           }
           drafted.push(section.title);

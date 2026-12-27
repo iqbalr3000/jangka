@@ -75,7 +75,7 @@ export function TemplateSectionCard({
     <fieldset
       aria-label={section.title || `Section ${index + 1}`}
       className={cn(
-        "rounded-md border bg-card text-sm",
+        "min-w-0 rounded-md border bg-card text-sm",
         hasErrors ? "border-destructive" : "border-border",
       )}
     >
@@ -107,7 +107,7 @@ export function TemplateSectionCard({
                 : `${Object.keys(errors).length} issues`}
             </span>
           )}
-          <span className="ml-auto flex shrink-0 items-center gap-1.5">
+          <span className="ml-auto hidden shrink-0 items-center gap-1.5 sm:flex">
             {section.required && <Chip>Required</Chip>}
             {section.expectsDiagram && <Chip>{DIAGRAM_LABELS[section.expectsDiagram]}</Chip>}
             {section.requirementKind && (

@@ -40,6 +40,7 @@ function completion(content: string, usage?: object) {
 const errorBody = (message: string) => ({ error: { message, type: "invalid_request_error" } });
 
 describe("openai streamText", () => {
+  // Some compatible servers never send a finish_reason: [DONE] alone counts as finished here.
   it("streams deltas, puts the system prompt first, and reports usage", async () => {
     stub.handle(() => ({
       sse: [
@@ -82,6 +83,23 @@ describe("openai streamText", () => {
       error: { code },
       usage: { inputTokens: 9, outputTokens: 2 },
     });
+  });
+
+  it("treats a stream that just closes as truncated, keeping its text", async () => {
+    stub.handle(() => ({ sse: [{ data: chunk("Half a sen") }] }));
+
+    const events = await collect(provider().streamText(req));
+
+    expect(events[0]).toEqual({ type: "text", delta: "Half a sen" });
+    expect(events.at(-1)).toMatchObject({ type: "error", error: { code: "truncated" } });
+  });
+
+  it("doesn't mistake [DONE] inside the text for the end of the stream", async () => {
+    stub.handle(() => ({ sse: [{ data: chunk("data: [DONE]\ndata: [DONE]") }] }));
+
+    const events = await collect(provider().streamText(req));
+
+    expect(events.at(-1)).toMatchObject({ type: "error", error: { code: "truncated" } });
   });
 
   it("maps a 401 echoing the key to a normalized auth error", async () => {

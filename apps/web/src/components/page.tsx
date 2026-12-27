@@ -14,17 +14,26 @@ type PageBarProps = {
 
 export function PageBar({ lead, title, meta, actions }: PageBarProps) {
   return (
-    <header className="flex min-h-[53px] shrink-0 items-center gap-2.5 border-b border-border px-4 py-2">
-      {lead}
-      {typeof title === "string" ? (
-        <h1 className="min-w-0 flex-1 truncate text-[15px] font-semibold">{title}</h1>
-      ) : (
-        title
+    // Wraps instead of squeezing the title when the actions don't fit beside it.
+    <header className="flex min-h-[53px] shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-border px-4 py-2">
+      <div
+        className={cn("flex min-w-0 flex-1 items-center gap-2.5", lead ? "basis-72" : "basis-36")}
+      >
+        {lead}
+        {typeof title === "string" ? (
+          <h1 className="min-w-0 flex-1 truncate text-[15px] font-semibold">{title}</h1>
+        ) : (
+          title
+        )}
+        {meta && (
+          <span className="hidden shrink-0 text-[13px] text-muted-foreground md:block">{meta}</span>
+        )}
+      </div>
+      {actions && (
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1.5">
+          {actions}
+        </div>
       )}
-      {meta && (
-        <span className="hidden shrink-0 text-[13px] text-muted-foreground md:block">{meta}</span>
-      )}
-      {actions}
     </header>
   );
 }

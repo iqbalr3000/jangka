@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import { Stream } from "openai/core/streaming";
 import { z } from "zod";
 import { fromHttp, LLMError, toLLMError } from "../errors";
 import {
@@ -37,6 +38,29 @@ function unfinished(finishReason: string | null | undefined): LLMError | undefin
   if (finishReason === "length") return new LLMError("truncated");
   if (finishReason === "content_filter") return new LLMError("refused");
   return undefined;
+}
+
+/**
+ * The SDK swallows the closing `[DONE]`, the only sign of a complete answer from compatible servers
+ * that send no finish_reason.
+ */
+function watchDone(response: Response): { response: Response; sawDone: () => boolean } {
+  const decoder = new TextDecoder();
+  let tail = "\n";
+  let done = false;
+  const watcher = new TransformStream<Uint8Array, Uint8Array>({
+    transform(bytes, controller) {
+      tail += decoder.decode(bytes, { stream: true });
+      done ||= /[\r\n]data: ?\[DONE\]/.test(tail);
+      tail = tail.slice(-16);
+      controller.enqueue(bytes);
+    },
+  });
+
+  return {
+    response: new Response(response.body?.pipeThrough(watcher), response),
+    sawDone: () => done,
+  };
 }
 
 function contentOf(completion: OpenAI.Chat.Completions.ChatCompletion): string {
@@ -119,9 +143,17 @@ export function openAICompatibleProvider(config: ProviderConfig): LLMProvider {
       let finishReason: string | null = null;
 
       try {
-        const stream = await client.chat.completions.create(
-          { ...base(req), stream: true, stream_options: { include_usage: true } },
-          { signal },
+        const request = new AbortController();
+        const raw = await client.chat.completions
+          .create(
+            { ...base(req), stream: true, stream_options: { include_usage: true } },
+            { signal: signal ? AbortSignal.any([signal, request.signal]) : request.signal },
+          )
+          .asResponse();
+        const { response, sawDone } = watchDone(raw);
+        const stream = Stream.fromSSEResponse<OpenAI.Chat.Completions.ChatCompletionChunk>(
+          response,
+          request,
         );
         for await (const chunk of stream) {
           const delta = chunk.choices[0]?.delta.content;
@@ -132,8 +164,12 @@ export function openAICompatibleProvider(config: ProviderConfig): LLMProvider {
             usage.outputTokens = chunk.usage.completion_tokens;
           }
         }
-        // SDK streams end quietly when aborted instead of throwing.
-        const error = signal?.aborted ? new LLMError("aborted") : unfinished(finishReason);
+        // SDK streams end quietly when aborted or disconnected instead of throwing.
+        const cutShort =
+          finishReason === null && !sawDone()
+            ? new LLMError("truncated")
+            : unfinished(finishReason);
+        const error = signal?.aborted ? new LLMError("aborted") : cutShort;
         yield error ? { type: "error", error, usage } : { type: "done", usage };
       } catch (error) {
         yield { type: "error", error: toLLMError(error, signal, classify), usage };

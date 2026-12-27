@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { type KeyboardEvent, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { changeCount, lineDiff } from "@/lib/assistant";
 import { modKeyLabel } from "@/lib/keyboard";
@@ -23,24 +23,36 @@ export function ReviseProposal({
   onEdit,
   onAccept,
 }: ReviseProposalProps) {
+  const card = useRef<HTMLElement>(null);
   const ready = proposal.status === "ready";
   const diff = lineDiff(current, proposal.markdown);
   const changes = changeCount(diff);
 
+  // Ready for the shortcuts, unless the user is busy elsewhere, like typing in the composer.
   useEffect(() => {
-    if (!ready) return;
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") onDiscard();
-      if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) onAccept();
+    const free = document.activeElement === null || document.activeElement === document.body;
+    if (ready && free) card.current?.focus({ preventScroll: true });
+  }, [ready]);
+
+  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (!ready || busy) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      onDiscard();
     }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [ready, onDiscard, onAccept]);
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      onAccept();
+    }
+  }
 
   return (
     <section
+      ref={card}
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
       aria-label="Proposed revision"
-      className="flex flex-col gap-3 rounded-md border border-border bg-card p-4"
+      className="group flex flex-col gap-3 rounded-md border border-border bg-card p-4 outline-none focus-within:border-primary"
     >
       <div className="flex items-baseline gap-2 text-[13px]">
         <span className="font-medium">Revise</span>
@@ -75,8 +87,13 @@ export function ReviseProposal({
       <div className="flex flex-wrap items-center gap-2">
         <span role="status" className="flex-1 text-xs text-muted-foreground">
           {ready
-            ? `Proposal ready: ${changes} change${changes === 1 ? "" : "s"} · Esc discard · ${modKeyLabel}↵ accept`
+            ? `Proposal ready: ${changes} change${changes === 1 ? "" : "s"}`
             : "Writing proposal…"}
+          {ready && (
+            <span className="hidden group-focus-within:inline">
+              {` · Esc discard · ${modKeyLabel}↵ accept`}
+            </span>
+          )}
         </span>
         <Button size="sm" variant="ghost" onClick={onDiscard} disabled={busy}>
           Discard

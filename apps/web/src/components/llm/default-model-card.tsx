@@ -95,14 +95,18 @@ export function DefaultModelCard({ providers }: DefaultModelCardProps) {
             </div>
           )}
           {save.error && <ErrorBanner>{errorMessage(save.error)}</ErrorBanner>}
-          <div>
+          <div className="flex items-center gap-3">
             <Button
               size="sm"
-              disabled={!changed || !providerId || !model || save.isPending}
+              variant={changed ? "default" : "outline"}
+              disabled={!providerId || !model || save.isPending}
               onClick={() => model && save.mutate({ providerId, model })}
             >
-              Save default
+              {save.isPending ? "Checking…" : changed ? "Save default" : "Check again"}
             </Button>
+            <span role="status" className="text-[13px] text-muted-foreground">
+              {save.isSuccess && !changed && "This model works and is the default."}
+            </span>
           </div>
         </>
       )}

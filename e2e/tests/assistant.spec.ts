@@ -75,6 +75,35 @@ test("interview, draft everything, revise one section via chat, stop a reply, se
   await expect(page.getByRole("button", { name: "Approve document" })).toBeVisible();
 });
 
+test("sending a message never accepts an open proposal; its own shortcut does", async ({
+  browser,
+}) => {
+  const page = await signIn(browser, ADMIN);
+  await newDocument(page, "Proposal shortcuts");
+  await writeMyself(page);
+  const overview = page.getByRole("textbox", { name: "Overview", exact: true });
+  await overview.click();
+  await page.keyboard.type("Refunds take a week.");
+  await expect(rail(page)).toContainText("1 of 12 written");
+
+  await send(page, "@Overview Make it shorter");
+  const proposal = page.getByRole("region", { name: "Proposed revision" });
+  const accept = proposal.getByRole("button", { name: "Accept", exact: true });
+  await expect(accept).toBeEnabled();
+  const acceptedNote = page.getByRole("status").filter({ hasText: "Accepted" });
+
+  await send(page, "What else is missing?");
+  await expect(latestReply(page)).toContainText("This is a fake reply");
+  await composer(page).press("Escape");
+  await expect(proposal).toBeVisible();
+  await expect(acceptedNote).toHaveCount(0);
+
+  await proposal.focus();
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(acceptedNote).toBeVisible();
+  await expect(proposal).toHaveCount(0);
+});
+
 test("the rail asks about a section without replacing typed text", async ({ browser }) => {
   const page = await signIn(browser, ADMIN);
   await newDocument(page, "Typed notes");

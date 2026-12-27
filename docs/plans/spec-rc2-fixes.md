@@ -13,6 +13,7 @@ result as a finished one.
 |---|---|---|
 | Newer Claude models reject a forced `tool_choice` (400), so coverage failed silently and nothing was drafted | Anthropic structured output uses `output_config.format` (JSON schema) | Supported by every current Claude model, with thinking |
 | Cut-off output was saved as a finished section | Adapters read the stop reason. New error codes `truncated` and `refused` | The model's own signal is the only reliable one |
+| | A stream that ends without a stop reason is `truncated` too, and so is Gemini's `OTHER`. OpenAI-compatible servers that send no `finish_reason` count as finished once `[DONE]` arrives | A proxy can close the connection mid-sentence without an error |
 | | Draft: the cut-off text is kept as a `partial` section marked `cut_off`, which offers Draft again and Keep as is; the run continues. Cut off before any text: the section stays empty and the summary names it | The text is useful, but must not look complete |
 | | Chat: the reply is saved as interrupted. Revise: no proposal, an error instead | Accepting half a section would delete the rest |
 | 8,192 output tokens included thinking | 32,000 for streamed text, 16,000 for structured output (Anthropic) | Thinking counts toward the limit |
@@ -30,8 +31,8 @@ Model choice stays with admins: one model for the instance.
 
 - Migration 0018: `instance_settings.default_model_context integer null`, `document_sections.cut_off boolean` (and
   `completeness_note`, see `ux-refresh`).
-- An instance upgraded from rc.1 has no stored context window until an admin saves the default model again; until then
-  the 128k assumption stays.
+- An instance upgraded from rc.1 has no stored context window until an admin clicks "Check again" under Admin → LLM →
+  Default model (or saves another one); until then the 128k assumption stays.
 
 ## Tests
 
@@ -39,6 +40,8 @@ Model choice stays with admins: one model for the instance.
 |---|---|---|
 | Anthropic request has `output_config.format` and no `tool_choice`; unsupported keywords are gone | New models accept it | unit (llm) |
 | Each adapter: length stop → `truncated`, refusal → `refused`, usage kept | The signal is read | unit (llm) |
+| Each adapter: a stream that just closes → `truncated` | A dropped connection isn't a finished section | unit (llm) |
+| Saving the same default again stores its context window | Upgraded instances can get it | integration, e2e |
 | Cut-off draft → `partial` + `cut_off`; cut-off revise → error, no proposal | Never shown as finished | integration |
 | A model that rejects the check isn't saved as default | "Connected" means usable | integration |
 | Context window reaches the pipelines | Budget fits the model | integration |

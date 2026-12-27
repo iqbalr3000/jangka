@@ -19,8 +19,9 @@ function classify(error: unknown): LLMError | undefined {
   return undefined;
 }
 
-const FINISHED = new Set<string>([
-  FinishReason.STOP,
+/** Stopped early, or without a reason we can trust. */
+const CUT_SHORT = new Set<string>([
+  FinishReason.MAX_TOKENS,
   FinishReason.FINISH_REASON_UNSPECIFIED,
   FinishReason.OTHER,
 ]);
@@ -30,8 +31,9 @@ function unfinished(
   blockReason: string | undefined,
 ): LLMError | undefined {
   if (blockReason) return new LLMError("refused");
-  if (!finishReason || FINISHED.has(finishReason)) return undefined;
-  return new LLMError(finishReason === FinishReason.MAX_TOKENS ? "truncated" : "refused");
+  if (finishReason === FinishReason.STOP) return undefined;
+  if (!finishReason || CUT_SHORT.has(finishReason)) return new LLMError("truncated");
+  return new LLMError("refused");
 }
 
 function contents(req: ChatRequest): Content[] {
@@ -107,7 +109,7 @@ export function geminiProvider(config: ProviderConfig): LLMProvider {
             usage.outputTokens = chunk.usageMetadata.candidatesTokenCount ?? usage.outputTokens;
           }
         }
-        // SDK streams end quietly when aborted instead of throwing.
+        // SDK streams end quietly when aborted or disconnected instead of throwing.
         const error = signal?.aborted
           ? new LLMError("aborted")
           : unfinished(finishReason, blockReason);

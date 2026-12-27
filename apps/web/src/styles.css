@@ -282,6 +282,9 @@
       border-radius: 3px;
       background: var(--surface-2);
     }
+    & .tableWrapper {
+      overflow-x: auto;
+    }
     & table {
       width: 100%;
       border-collapse: collapse;

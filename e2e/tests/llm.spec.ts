@@ -31,6 +31,11 @@ test("an admin connects a provider and picks the default model", async ({ browse
   await expect(providers).toContainText("Connected");
   await expect(providers).not.toContainText("fake-key");
 
+  // An upgraded instance stores the model's context window by checking the same model again.
+  const defaultModel = admin.getByRole("region", { name: "Default model" });
+  await defaultModel.getByRole("button", { name: "Check again" }).click();
+  await expect(defaultModel.getByRole("status")).toHaveText("This model works and is the default.");
+
   await admin.goto("/");
   await expect(admin.getByRole("heading", { name: "Home" })).toBeVisible();
   await expect(banner).toHaveCount(0);
